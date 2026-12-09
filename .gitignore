@@ -19,6 +19,9 @@ tessdata/
 # Local secrets
 Admin.txt
 
+# Scratch test data
+data-test/
+
 # Logs and OS files
 *.log
 *.out

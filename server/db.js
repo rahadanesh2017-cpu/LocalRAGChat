@@ -64,13 +64,15 @@ CREATE TABLE IF NOT EXISTS agents (
   description TEXT NOT NULL DEFAULT '',
   prompt TEXT NOT NULL,
   temperature REAL,
+  model TEXT,
+  mmproj TEXT,
   builtin INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL
 );
 `);
 
-for (const [table, col] of [['conversations', 'user_id'], ['documents', 'user_id'], ['messages', 'images'], ['conversations', 'model'], ['conversations', 'mmproj'], ['conversations', 'agent_id'], ['conversations', 'thinking'], ['messages', 'reasoning']]) {
+for (const [table, col] of [['conversations', 'user_id'], ['documents', 'user_id'], ['messages', 'images'], ['conversations', 'model'], ['conversations', 'mmproj'], ['conversations', 'agent_id'], ['conversations', 'thinking'], ['messages', 'reasoning'], ['agents', 'model'], ['agents', 'mmproj']]) {
   try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT`); } catch {}
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at);');

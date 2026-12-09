@@ -609,6 +609,7 @@ body:not(.is-admin) .admin-only { display: none !important; }
   background: var(--panel-2); padding: 14px;
 }
 .agent-editor-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; font-weight: 700; font-size: 13px; }
+.agent-profiles { margin: 2px 0 14px; }
 .agent-editor .set-row { align-items: flex-start; }
 .agent-editor .ag-name-field { flex: 3; }
 .agent-editor .ag-emoji-field { flex: 1; max-width: 100px; }

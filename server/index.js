@@ -15,6 +15,7 @@ import {
 } from './auth.js';
 import { startLlama, shutdown, status, chatStream, switchChatModel, restartLlama, restartRerank, ensureChatModel, isChatModelLoaded, isThinkingModel } from './llama.js';
 import { ingestDocument, search, supportedExt, invalidateVectorCache } from './rag.js';
+import { listModels, resolveModelRef, validChatRef, validMmprojRef, invalidateModelIndex } from './models.js';
 import { conversationToDocx } from './export.js';
 import { startWhisper, shutdownWhisper, restartWhisper, whisperStatus, transcribe } from './whisper.js';
 import { APP_INFO, CREDITS } from './appinfo.js';
@@ -118,12 +119,11 @@ function deleteConversation(id) {
 }
 
 function validModelName(n) {
-  return typeof n === 'string' && path.basename(n) === n && n.toLowerCase().endsWith('.gguf')
-    && !/mmproj/i.test(n) && n !== loadConfig().embedModel && fs.existsSync(path.join(MODELS_DIR, n));
+  return validChatRef(n);
 }
 
 function validMmprojName(n) {
-  return typeof n === 'string' && path.basename(n) === n && /mmproj/i.test(n) && fs.existsSync(path.join(MODELS_DIR, n));
+  return validMmprojRef(n);
 }
 
 function validAgentId(id) {
@@ -159,8 +159,48 @@ function cleanAgentFields(b, partial) {
     else if (typeof b.temperature === 'number' && b.temperature >= 0 && b.temperature <= 2) out.temperature = b.temperature;
     else return { error: 'دما باید بین ۰ و ۲ یا خالی باشد' };
   }
+  if (!partial || b.model !== undefined) {
+    if (b.model === null || b.model === '') out.model = null;
+    else if (validModelName(String(b.model))) out.model = String(b.model);
+    else return { error: 'مدل پیش‌فرض دستیار معتبر نیست' };
+  }
+  if (!partial || b.mmproj !== undefined) {
+    if (b.mmproj === null || b.mmproj === '') out.mmproj = '';
+    else if (validMmprojName(String(b.mmproj))) out.mmproj = String(b.mmproj);
+    else return { error: 'فایل mmproj دستیار معتبر نیست' };
+  }
   return out;
 }
+
+const AGENT_PROFILES = {
+  cpu: {
+    coder: { model: 'DeepSeek-Coder-V2-Lite-Instruct-Q4_K_M.gguf', mmproj: '' },
+    translator: { model: 'Index-Translate-2B.Q4_K_M.gguf', mmproj: '' },
+    summarizer: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    analyst: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    teacher: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    editor: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    creative: { model: 'Mistral-Nemo-2407-12B-Thinking-Claude-Gemini-GPT5.2-Uncensored-HERETIC.i1-Q4_K_M.gguf', mmproj: '' },
+  },
+  gpu8: {
+    coder: { model: 'OxCoder-9B.Q4_K_M.gguf', mmproj: 'OxCoder-9B.mmproj-bf16.gguf' },
+    translator: { model: 'Index-Translate-2B.Q4_K_M.gguf', mmproj: '' },
+    summarizer: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    analyst: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    teacher: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    editor: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    creative: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+  },
+  gpu12: {
+    coder: { model: 'DeepSeek-Coder-V2-Lite-Instruct-Q4_K_M.gguf', mmproj: '' },
+    translator: { model: 'Index-Translate-2B.Q4_K_M.gguf', mmproj: '' },
+    summarizer: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    analyst: { model: 'gpt-oss-20b-UD-Q4_K_XL.gguf', mmproj: '' },
+    teacher: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    editor: { model: 'Qwen3-8B-Q4_K_M.gguf', mmproj: '' },
+    creative: { model: 'Mistral-Nemo-2407-12B-Thinking-Claude-Gemini-GPT5.2-Uncensored-HERETIC.i1-Q4_K_M.gguf', mmproj: '' },
+  },
+};
 
 async function handleChat(req, res, body, user) {
   const { conversationId, message, useRag, images } = JSON.parse(body.toString('utf8'));
@@ -288,7 +328,7 @@ function safeSettings(user) {
     rerankReady: st.rerankReady, rerankModel: c.rerankModel, rerankEnabled: c.rerankEnabled,
     retentionDays: c.retentionDays, maxDocChunks: c.maxDocChunks,
     maxExtractChars: c.maxExtractChars, exportDir: c.exportDir,
-    chatModel: c.chatModel, mmproj: c.mmproj, embedModel: c.embedModel,
+    chatModel: c.chatModel, mmproj: c.mmproj, embedModel: c.embedModel, extraModelDirs: c.extraModelDirs || [],
     whisperModel: c.whisperModel, whisperLang: c.whisperLang, whisperPort: c.whisperPort, whisperThreads: c.whisperThreads,
     dataRoot: DATA_ROOT, appRoot: APP_ROOT,
   };
@@ -318,6 +358,9 @@ const SETTING_RULES = {
   whisperLang: (v) => typeof v === 'string' && /^[a-z]{2,8}$/i.test(v) ? v : null,
   whisperPort: (v) => Number.isInteger(v) && v >= 1024 && v <= 65535 ? v : null,
   whisperThreads: (v) => Number.isInteger(v) && v >= 1 && v <= 64 ? v : null,
+  extraModelDirs: (v) => Array.isArray(v) && v.length <= 10
+    && v.every((d) => typeof d === 'string' && d.trim() && d.trim().length <= 300 && path.isAbsolute(d.trim()))
+    ? [...new Set(v.map((d) => path.resolve(d.trim())))] : null,
 };
 const LLAMA_KEYS = ['backend', 'gpuLayers', 'contextSize', 'threads', 'apiKey', 'chatPort', 'embedPort'];
 const RERANK_KEYS = ['rerankPort', 'rerankEnabled'];
@@ -499,14 +542,23 @@ async function route(req, res) {
     const raw = (await readBody(req, 65536)).toString('utf8');
     if (raw.trim()) { try { b = JSON.parse(raw); } catch { return json(res, 400, { error: 'درخواست نامعتبر است' }); } }
     let model = null, mmproj = '', agentId = null;
-    if (b.model) { if (!validModelName(String(b.model))) return json(res, 400, { error: 'فایل مدل نامعتبر است' }); model = String(b.model); }
+    if (b.agentId) {
+      if (!validAgentId(String(b.agentId))) return json(res, 400, { error: 'دستیار انتخاب‌شده معتبر نیست' });
+      agentId = String(b.agentId);
+      const ag = db.prepare('SELECT model, mmproj FROM agents WHERE id = ?').get(agentId);
+      if (ag && ag.model) { model = ag.model; mmproj = ag.mmproj || ''; }
+    }
+    if (b.model) {
+      if (!validModelName(String(b.model))) return json(res, 400, { error: 'فایل مدل نامعتبر است' });
+      model = String(b.model);
+      if (b.mmproj === undefined) mmproj = '';
+    }
     if (b.mmproj) { if (!validMmprojName(String(b.mmproj))) return json(res, 400, { error: 'فایل mmproj نامعتبر است' }); mmproj = String(b.mmproj); }
     if (!model && !mmproj) {
       const c = loadConfig();
       model = c.chatModel || null;
       mmproj = c.mmproj || '';
     }
-    if (b.agentId) { if (!validAgentId(String(b.agentId))) return json(res, 400, { error: 'دستیار انتخاب‌شده معتبر نیست' }); agentId = String(b.agentId); }
     const thinking = b.thinking === undefined ? 'off' : b.thinking;
     if (!validThinking(thinking)) return json(res, 400, { error: 'سطح تفکر نامعتبر است' });
     db.prepare('INSERT INTO conversations (id, title, created_at, updated_at, user_id, model, mmproj, agent_id, thinking) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
@@ -568,15 +620,22 @@ async function route(req, res) {
         db.prepare('UPDATE conversations SET mmproj = ? WHERE id = ?').run(mp, id);
       }
       if (b.agentId !== undefined) {
-        const ag = b.agentId ? String(b.agentId) : null;
-        if (ag && !validAgentId(ag)) return json(res, 400, { error: 'دستیار انتخاب‌شده معتبر نیست' });
-        db.prepare('UPDATE conversations SET agent_id = ? WHERE id = ?').run(ag, id);
+        const agId = b.agentId ? String(b.agentId) : null;
+        if (agId && !validAgentId(agId)) return json(res, 400, { error: 'دستیار انتخاب‌شده معتبر نیست' });
+        db.prepare('UPDATE conversations SET agent_id = ? WHERE id = ?').run(agId, id);
+        if (agId && b.model === undefined && b.mmproj === undefined) {
+          const ag = db.prepare('SELECT model, mmproj FROM agents WHERE id = ?').get(agId);
+          if (ag && ag.model) {
+            db.prepare('UPDATE conversations SET model = ?, mmproj = ? WHERE id = ?').run(ag.model, ag.mmproj || '', id);
+          }
+        }
       }
       if (b.thinking !== undefined) {
         if (!validThinking(b.thinking)) return json(res, 400, { error: 'سطح تفکر نامعتبر است' });
         db.prepare('UPDATE conversations SET thinking = ? WHERE id = ?').run(b.thinking, id);
       }
-      return json(res, 200, { ok: true });
+      const updated = db.prepare('SELECT model, mmproj, agent_id, thinking FROM conversations WHERE id = ?').get(id);
+      return json(res, 200, { ok: true, ...updated });
     }
     if (req.method === 'DELETE') {
       if (activeConversations.has(id)) return json(res, 409, { error: 'تا پایان پاسخ فعلی صبر کنید' });
@@ -636,7 +695,7 @@ async function route(req, res) {
   }
 
   if (p === '/api/agents' && req.method === 'GET') {
-    const rows = db.prepare('SELECT id, name, emoji, description, prompt, temperature, builtin, created_at, updated_at FROM agents ORDER BY builtin DESC, created_at').all();
+    const rows = db.prepare('SELECT id, name, emoji, description, prompt, temperature, model, mmproj, builtin, created_at, updated_at FROM agents ORDER BY builtin DESC, created_at').all();
     return json(res, 200, rows);
   }
   if (p === '/api/agents' && req.method === 'POST') {
@@ -646,9 +705,35 @@ async function route(req, res) {
     if (fields.error) return json(res, 400, { error: fields.error });
     const id = randomUUID();
     const now = Date.now();
-    db.prepare('INSERT INTO agents (id, name, emoji, description, prompt, temperature, builtin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)')
-      .run(id, fields.name, fields.emoji, fields.description, fields.prompt, fields.temperature, now, now);
+    db.prepare('INSERT INTO agents (id, name, emoji, description, prompt, temperature, model, mmproj, builtin, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)')
+      .run(id, fields.name, fields.emoji, fields.description, fields.prompt, fields.temperature, fields.model || null, fields.mmproj || '', now, now);
     return json(res, 201, { agent: db.prepare('SELECT * FROM agents WHERE id = ?').get(id) });
+  }
+  if (p === '/api/agents/profile' && req.method === 'POST') {
+    if (!adminOnly()) return;
+    const b = JSON.parse((await readBody(req, 65536)).toString('utf8'));
+    const profile = AGENT_PROFILES[b.profile];
+    if (!profile) return json(res, 400, { error: 'پروفایل نامعتبر است' });
+    const missing = [];
+    let updated = 0;
+    for (const [id, preset] of Object.entries(profile)) {
+      const exists = db.prepare('SELECT id FROM agents WHERE id = ?').get(id);
+      if (!exists) continue;
+      let model = null;
+      let mmproj = '';
+      if (preset.model) {
+        if (resolveModelRef(preset.model)) model = preset.model;
+        else missing.push(preset.model);
+      }
+      if (model && preset.mmproj) {
+        if (resolveModelRef(preset.mmproj)) mmproj = preset.mmproj;
+        else missing.push(preset.mmproj);
+      }
+      db.prepare('UPDATE agents SET model = ?, mmproj = ?, updated_at = ? WHERE id = ?')
+        .run(model, mmproj, Date.now(), id);
+      updated++;
+    }
+    return json(res, 200, { ok: true, updated, missing: [...new Set(missing)] });
   }
   const agentMatch = p.match(/^\/api\/agents\/([\w-]+)$/);
   if (agentMatch) {
@@ -661,8 +746,8 @@ async function route(req, res) {
       const fields = cleanAgentFields(b, true);
       if (fields.error) return json(res, 400, { error: fields.error });
       const merged = { ...existing, ...fields, updated_at: Date.now() };
-      db.prepare('UPDATE agents SET name = ?, emoji = ?, description = ?, prompt = ?, temperature = ?, updated_at = ? WHERE id = ?')
-        .run(merged.name, merged.emoji, merged.description, merged.prompt, merged.temperature, merged.updated_at, id);
+      db.prepare('UPDATE agents SET name = ?, emoji = ?, description = ?, prompt = ?, temperature = ?, model = ?, mmproj = ?, updated_at = ? WHERE id = ?')
+        .run(merged.name, merged.emoji, merged.description, merged.prompt, merged.temperature, merged.model || null, merged.mmproj || '', merged.updated_at, id);
       return json(res, 200, { agent: db.prepare('SELECT * FROM agents WHERE id = ?').get(id) });
     }
     if (req.method === 'DELETE') {
@@ -675,21 +760,21 @@ async function route(req, res) {
 
   if (p === '/api/models' && req.method === 'GET') {
     const cfg = loadConfig();
-    const files = fs.readdirSync(MODELS_DIR)
-      .filter((f) => f.toLowerCase().endsWith('.gguf') && f !== cfg.embedModel)
-      .map((f) => ({ name: f, size: fs.statSync(path.join(MODELS_DIR, f)).size, mmproj: /mmproj/i.test(f), thinking: isThinkingModel(f) }));
+    const files = listModels().map((f) => ({
+      name: f.name, ref: f.ref, source: f.source, size: f.size,
+      mmproj: f.mmproj, thinking: isThinkingModel(f.name),
+    }));
     const st = status();
     return json(res, 200, { files, active: cfg.chatModel, activeMmproj: cfg.mmproj, backend: cfg.backend, activeBackend: st.backend, gpuBuild: st.gpuBuild, gpuNote: st.gpuNote, busy: activeChats > 0, isAdmin });
   }
   if (p === '/api/models/select' && req.method === 'POST') {
     if (!adminOnly()) return;
     const { model, mmproj } = JSON.parse((await readBody(req, 65536)).toString('utf8'));
-    const safe = (n) => typeof n === 'string' && path.basename(n) === n && fs.existsSync(path.join(MODELS_DIR, n));
-    if (!safe(model) || !model.toLowerCase().endsWith('.gguf') || /mmproj/i.test(model)) {
+    if (typeof model !== 'string' || !validModelName(model)) {
       return json(res, 400, { error: 'فایل مدل نامعتبر است' });
     }
-    if (model === loadConfig().embedModel) return json(res, 400, { error: 'این فایل مدل امبدینگ است و برای چت مناسب نیست' });
-    if (mmproj && (!safe(mmproj) || !/mmproj/i.test(mmproj))) return json(res, 400, { error: 'فایل mmproj نامعتبر است' });
+    if (path.basename(model) === loadConfig().embedModel) return json(res, 400, { error: 'این فایل مدل امبدینگ است و برای چت مناسب نیست' });
+    if (mmproj && (typeof mmproj !== 'string' || !validMmprojName(mmproj))) return json(res, 400, { error: 'فایل mmproj نامعتبر است' });
     if (activeChats > 0) return json(res, 409, { error: 'تا پایان پاسخ فعلی صبر کنید' });
     await switchChatModel(model, mmproj || '');
     return json(res, 200, { ok: true });
@@ -719,17 +804,21 @@ async function route(req, res) {
       ws.on('error', (err) => { fs.promises.unlink(dest).catch(() => {}); reject(err); });
       req.on('error', () => { ws.destroy(); fs.promises.unlink(dest).catch(() => {}); });
     });
+    invalidateModelIndex();
     return json(res, 201, { ok: true, name });
   }
   const modelDelMatch = p.match(/^\/api\/models\/(.+)$/);
   if (modelDelMatch && req.method === 'DELETE' && modelDelMatch[1] !== 'select' && modelDelMatch[1] !== 'import') {
     if (!adminOnly()) return;
     const name = path.basename(decodeURIComponent(modelDelMatch[1]));
-    const cfg = loadConfig();
-    if (name === cfg.chatModel || name === cfg.mmproj) return json(res, 409, { error: 'مدل فعال قابل حذف نیست' });
     const target = path.join(MODELS_DIR, name);
-    if (!target.startsWith(MODELS_DIR) || !fs.existsSync(target)) return json(res, 404, { error: 'یافت نشد' });
+    if (!fs.existsSync(target)) return json(res, 404, { error: 'یافت نشد' });
+    const cfg = loadConfig();
+    const realTarget = fs.realpathSync(target);
+    const activePaths = [resolveModelRef(cfg.chatModel), resolveModelRef(cfg.mmproj)].filter(Boolean);
+    if (activePaths.includes(realTarget)) return json(res, 409, { error: 'مدل فعال قابل حذف نیست' });
     await fsp.unlink(target);
+    invalidateModelIndex();
     return json(res, 200, { ok: true });
   }
 
@@ -785,6 +874,7 @@ async function route(req, res) {
     const newPort = ('port' in clean) ? clean.port : before.port;
     const bindChanged = newHost !== before.host || newPort !== before.port;
     saveConfig(clean);
+    if ('extraModelDirs' in clean) invalidateModelIndex();
     const needsRestart = LLAMA_KEYS.some((k) => k in clean && clean[k] !== before[k]);
     if (needsRestart && activeChats === 0) restartLlama();
     else if (RERANK_KEYS.some((k) => k in clean && clean[k] !== before[k])) restartRerank();

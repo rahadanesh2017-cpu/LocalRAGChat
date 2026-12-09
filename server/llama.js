@@ -1,11 +1,11 @@
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { APP_ROOT, MODELS_DIR, resolveInternalModel } from './paths.js';
+import { APP_ROOT, resolveInternalModel } from './paths.js';
 import { loadConfig, saveConfig } from './config.js';
+import { resolveModelRef } from './models.js';
 
 const ROOT = APP_ROOT;
-const MODELS = MODELS_DIR;
 
 let config = loadConfig();
 let chatChild = null;
@@ -171,15 +171,21 @@ async function waitHealthy(port, timeoutMs, isCurrent) {
 }
 
 function chatArgs(backend, model, mmproj) {
+  const modelPath = resolveModelRef(model);
+  if (!modelPath) throw new Error(`فایل مدل پیدا نشد: ${model}`);
   const args = [
-    '-m', path.join(MODELS, model),
+    '-m', modelPath,
     '--host', '127.0.0.1', '--port', String(config.chatPort),
     '-c', String(config.contextSize), '-t', String(config.threads), '-np', '1',
     '-ngl', backend === 'gpu' ? String(config.gpuLayers) : '0',
     '--alias', 'local-model', '--no-webui',
   ];
   if (config.apiKey) args.push('--api-key', config.apiKey);
-  if (mmproj) args.push('--mmproj', path.join(MODELS, mmproj));
+  if (mmproj) {
+    const mmprojPath = resolveModelRef(mmproj);
+    if (!mmprojPath) throw new Error(`فایل mmproj پیدا نشد: ${mmproj}`);
+    args.push('--mmproj', mmprojPath);
+  }
   return args;
 }
 
@@ -400,9 +406,19 @@ function resolveTarget(model, mmproj) {
   };
 }
 
+function sameLoadedModel(model, mmproj) {
+  if (!chatReady) return false;
+  const activeRef = resolveModelRef(activeModel);
+  const targetRef = resolveModelRef(model);
+  if (!activeRef || activeRef !== targetRef) return false;
+  const activeProj = activeMmproj ? resolveModelRef(activeMmproj) : '';
+  const targetProj = mmproj ? resolveModelRef(mmproj) : '';
+  return (activeProj || '') === (targetProj || '');
+}
+
 export function isChatModelLoaded(model, mmproj) {
   const t = resolveTarget(model, mmproj);
-  return chatReady && activeModel === t.model && activeMmproj === t.mmproj;
+  return sameLoadedModel(t.model, t.mmproj);
 }
 
 export function ensureChatModel(model, mmproj) {
@@ -410,7 +426,7 @@ export function ensureChatModel(model, mmproj) {
     if (shuttingDown) throw new Error('برنامه در حال خاموش شدن است');
     config = loadConfig();
     const t = resolveTarget(model, mmproj);
-    if (chatReady && activeModel === t.model && activeMmproj === t.mmproj) return;
+    if (sameLoadedModel(t.model, t.mmproj)) return;
     const myGen = ++generation;
     const isCurrent = () => myGen === generation && !shuttingDown;
     chatReady = false;

@@ -19,6 +19,7 @@ const DEFAULT_CONFIG = {
   gpuLayers: 99,
   chatModel: 'Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
   mmproj: '',
+  extraModelDirs: [],
   embedModel: 'bge-m3-Q8_0.gguf',
   rerankModel: 'bge-reranker-v2-m3-q4_k_m.gguf',
   rerankEnabled: true,

@@ -38,11 +38,24 @@ function escapeHtml(s) {
 
 function prettyModel(name) {
   if (!name) return '';
-  const base = String(name).replace(/\.gguf$/i, '');
+  const base = String(name).split(/[\\/]/).pop().replace(/\.gguf$/i, '');
   const quant = /^(UD|GGUF|Q\d.*|IQ\d.*|F16|F32|BF16|FP16|FP32|MXFP4.*|NVFP4.*)$/i;
   const kept = base.split('-').filter((p) => p && !quant.test(p));
   while (kept.length > 1 && /^\d{4,6}$/.test(kept[kept.length - 1])) kept.pop();
   return kept.join('-') || base;
+}
+
+function modelKey(ref) {
+  return String(ref || '').split(/[\\/]/).pop().toLowerCase();
+}
+
+function sameModel(a, b) {
+  return Boolean(a) && Boolean(b) && (a === b || modelKey(a) === modelKey(b));
+}
+
+function sourceLabel(f) {
+  if (!f || !f.source || f.source === 'models') return '';
+  return String(f.source).split(/[\\/]/).filter(Boolean).pop() || 'خارجی';
 }
 
 let toastTimer = null;
@@ -791,9 +804,10 @@ function populateConvModelSelects() {
   modelSel.appendChild(def);
   for (const f of m.files.filter((x) => !x.mmproj)) {
     const opt = document.createElement('option');
-    opt.value = f.name;
-    opt.textContent = prettyModel(f.name);
-    opt.title = f.name;
+    opt.value = f.ref;
+    const src = sourceLabel(f);
+    opt.textContent = prettyModel(f.name) + (src ? ' — ' + src : '');
+    opt.title = f.ref;
     modelSel.appendChild(opt);
   }
   const mpSel = $('#conv-mmproj');
@@ -801,9 +815,9 @@ function populateConvModelSelects() {
   const mps = m.files.filter((x) => x.mmproj);
   for (const f of mps) {
     const opt = document.createElement('option');
-    opt.value = f.name;
-    opt.textContent = 'تصویری';
-    opt.title = f.name;
+    opt.value = f.ref;
+    opt.textContent = 'تصویری' + (sourceLabel(f) ? ' — ' + sourceLabel(f) : '');
+    opt.title = f.ref;
     mpSel.appendChild(opt);
   }
   mpSel.hidden = mps.length === 0;
@@ -862,19 +876,28 @@ async function saveConvAgent() {
   const agentId = $('#conv-agent').value;
   if (!state.activeId) {
     state.pendingAgent = agentId;
-    $('#conv-model-note').textContent = agentId ? 'نقش برای گفتگوی جدید اعمال می‌شود' : '';
-    renderAgentBadge();
+    const a = state.agents.find((x) => x.id === agentId);
+    if (a && a.model) {
+      state.pendingModel = a.model;
+      state.pendingMmproj = a.mmproj || '';
+    }
+    $('#conv-model-note').textContent = agentId ? 'نقش و مدل پیشنهادی برای گفتگوی جدید اعمال می‌شود' : '';
+    renderConvModelBar();
     return;
   }
   try {
-    await api('/api/conversations/' + state.activeId, {
+    const r = await api('/api/conversations/' + state.activeId, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ agentId: agentId || null }),
     });
     const conv = currentConv();
-    if (conv) conv.agent_id = agentId || null;
-    $('#conv-model-note').textContent = agentId ? 'نقش با ارسال بعدی اعمال می‌شود' : '';
-    renderAgentBadge();
+    if (conv) {
+      conv.agent_id = agentId || null;
+      if (r.model !== undefined) conv.model = r.model;
+      if (r.mmproj !== undefined) conv.mmproj = r.mmproj;
+    }
+    $('#conv-model-note').textContent = agentId ? 'نقش و مدل پیشنهادی اعمال شد' : '';
+    renderConvModelBar();
   } catch (err) {
     toast('خطا: ' + err.message);
     renderConvModelBar();
@@ -886,8 +909,11 @@ function renderConvModelBar() {
   const model = conv ? (conv.model || '') : state.pendingModel;
   const mmproj = conv ? (conv.mmproj || '') : state.pendingMmproj;
   const modelSel = $('#conv-model');
-  modelSel.value = [...modelSel.options].some((o) => o.value === model) ? model : '';
-  $('#conv-mmproj').value = mmproj;
+  const modelOpt = [...modelSel.options].find((o) => sameModel(o.value, model));
+  modelSel.value = modelOpt ? modelOpt.value : '';
+  const mmSel = $('#conv-mmproj');
+  const mmOpt = [...mmSel.options].find((o) => sameModel(o.value, mmproj));
+  mmSel.value = mmOpt ? mmOpt.value : '';
   const agentSel = $('#conv-agent');
   const agent = activeAgentId();
   agentSel.value = [...agentSel.options].some((o) => o.value === agent) ? agent : '';
@@ -939,7 +965,7 @@ function currentModelName() {
 
 function modelThinkingCapable(name) {
   if (!state.models || !name) return false;
-  const f = state.models.files.find((x) => x.name === name && !x.mmproj);
+  const f = state.models.files.find((x) => !x.mmproj && sameModel(x.ref, name));
   return Boolean(f && f.thinking);
 }
 
@@ -1016,23 +1042,26 @@ function renderModels() {
   const list = $('#model-list');
   list.innerHTML = '';
   for (const f of m.files.filter((x) => !x.mmproj)) {
+    const selected = sameModel(f.ref, state.selectedModel);
+    const active = sameModel(f.ref, m.active);
+    const src = sourceLabel(f);
     const el = document.createElement('div');
-    el.className = 'model-item' + (f.name === state.selectedModel ? ' selected' : '');
+    el.className = 'model-item' + (selected ? ' selected' : '');
     const size = (f.size / 1073741824).toFixed(1) + ' GB';
     el.innerHTML =
-      (m.isAdmin ? '<input type="radio" name="model"' + (f.name === state.selectedModel ? ' checked' : '') + '>' : '') +
-      '<div class="info"><div class="name"></div><div class="meta">' + size + (f.name === m.active ? ' · فعال' : '') + '</div></div>' +
-      (m.isAdmin && f.name !== m.active ? '<button class="del" title="حذف فایل">' + ICON_TRASH + '</button>' : '');
+      (m.isAdmin ? '<input type="radio" name="model"' + (selected ? ' checked' : '') + '>' : '') +
+      '<div class="info"><div class="name"></div><div class="meta">' + size + (active ? ' · فعال' : '') + (src ? ' · ' + escapeHtml(src) : '') + '</div></div>' +
+      (m.isAdmin && f.source === 'models' && !active ? '<button class="del" title="حذف فایل">' + ICON_TRASH + '</button>' : '');
     el.querySelector('.name').textContent = prettyModel(f.name);
-    el.querySelector('.name').title = f.name;
+    el.querySelector('.name').title = f.ref;
     if (m.isAdmin) {
-      el.addEventListener('click', () => { state.selectedModel = f.name; renderModels(); });
+      el.addEventListener('click', () => { state.selectedModel = f.ref; renderModels(); });
       const del = el.querySelector('.del');
       if (del) del.addEventListener('click', async (e) => {
         e.stopPropagation();
         if (!confirm('فایل مدل «' + f.name + '» حذف شود؟')) return;
         await api('/api/models/' + encodeURIComponent(f.name), { method: 'DELETE' });
-        if (state.selectedModel === f.name) state.selectedModel = m.active;
+        if (sameModel(state.selectedModel, f.ref)) state.selectedModel = m.active;
         await loadModels();
       });
     }
@@ -1042,9 +1071,9 @@ function renderModels() {
   sel.innerHTML = '<option value="">بدون mmproj (متنی)</option>';
   for (const f of m.files.filter((x) => x.mmproj)) {
     const opt = document.createElement('option');
-    opt.value = f.name;
-    opt.textContent = f.name;
-    if (f.name === m.activeMmproj) opt.selected = true;
+    opt.value = f.ref;
+    opt.textContent = f.name + (sourceLabel(f) ? ' — ' + sourceLabel(f) : '');
+    if (sameModel(f.ref, m.activeMmproj)) opt.selected = true;
     sel.appendChild(opt);
   }
 }
@@ -1315,6 +1344,7 @@ function renderGeneralSettings() {
   $('#stab-general').innerHTML = `
     <div class="set-section-title">مدل و موتور</div>
     <div class="set-field"><label>مدل چت فعال</label><input value="${escapeHtml(s.chatModel)}" disabled><div class="hint">برای تغییر مدل به تب «مدل‌ها» در پنل کناری بروید.</div></div>
+    <div class="set-field"><label>پوشه‌های مدل خارجی (هر خط یک مسیر کامل)</label><textarea id="set-extraModelDirs" rows="3" placeholder="E:\AI-Models"${dis}>${escapeHtml((s.extraModelDirs || []).join('\n'))}</textarea><div class="hint">مدل‌های GGUF این پوشه‌ها (تا دو سطح زیرپوشه) بدون کپی در لیست مدل‌ها دیده می‌شوند.</div></div>
     <div class="set-row">
       <div class="set-field"><label>موتور اجرا (backend)</label><select id="set-backend"${dis}>${backendOpts}</select><div class="hint">${engineState}${engineDetail ? ' — ' + engineDetail : ''}</div></div>
       <div class="set-field"><label>لایه‌های GPU (ngl)</label><input id="set-gpuLayers" type="number" value="${s.gpuLayers}"${dis}><div class="hint">۹۹ یعنی همهٔ لایه‌ها؛ اگر حافظه کافی نبود کمتر کنید. فایل‌های llama.cpp را در پوشه‌های bin-cpu (CPU)، bin-cuda (NVIDIA) و bin-vulkan (سایر کارت‌ها) قرار دهید.</div></div>
@@ -1379,6 +1409,8 @@ async function saveSettings() {
   };
   const rerankCheckbox = $('#set-rerankEnabled');
   if (rerankCheckbox) patch.rerankEnabled = rerankCheckbox.checked;
+  const extraDirsEl = $('#set-extraModelDirs');
+  if (extraDirsEl) patch.extraModelDirs = extraDirsEl.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
   for (const k of Object.keys(patch)) if (patch[k] === undefined) delete patch[k];
   const btn = $('#settings-save');
   btn.disabled = true;
@@ -1405,6 +1437,7 @@ async function saveSettings() {
       return;
     }
     renderGeneralSettings();
+    await loadModels();
     $('#settings-note').textContent = r.bindPending
       ? 'ذخیره شد؛ آدرس/پورت پس از راه‌اندازی مجدد اعمال می‌شود.'
       : (r.restarted ? 'ذخیره شد؛ مدل بازراه‌اندازی شد.' : 'ذخیره شد.');
@@ -1419,6 +1452,22 @@ async function saveSettings() {
 let editingAgentId = null;
 const EMOJI_PICKS = ['✨', '💻', '🌐', '📝', '📚', '🎓', '🧠', '💡', '📊', '🎯', '🔬', '🤖'];
 
+function modelSelectOptions(selected, mm) {
+  const files = state.models && Array.isArray(state.models.files)
+    ? state.models.files.filter((f) => (mm ? f.mmproj : !f.mmproj))
+    : [];
+  const options = files.map((f) => {
+    const label = (mm ? f.name : prettyModel(f.name)) + (sourceLabel(f) ? ' — ' + sourceLabel(f) : '');
+    return `<option value="${escapeHtml(f.ref)}"${sameModel(f.ref, selected) ? ' selected' : ''}>${escapeHtml(label)}</option>`;
+  }).join('');
+  const known = files.some((f) => sameModel(f.ref, selected));
+  const missing = selected && !known
+    ? `<option value="${escapeHtml(selected)}" selected>${escapeHtml(prettyModel(selected))} (یافت نشد)</option>`
+    : '';
+  const empty = mm ? 'بدون mmproj (متنی)' : 'پیش‌فرض گفتگو';
+  return `<option value=""${selected ? '' : ' selected'}>${empty}</option>${missing}${options}`;
+}
+
 async function renderAgentsAdmin() {
   const box = $('#stab-agents');
   if (!state.isAdmin) { box.innerHTML = '<p class="muted">مدیریت دستیارها فقط برای مدیر است.</p>'; return; }
@@ -1431,7 +1480,13 @@ async function renderAgentsAdmin() {
   if (editingAgentId && !editing) editingAgentId = null;
   box.innerHTML = `
     <div class="set-section-title">دستیارها و مهارت‌ها <span class="admin-tag">ویژهٔ مدیر</span></div>
-    <p class="muted agents-intro">هر دستیار یک «نقش» با دستورالعمل ویژه است که رفتار مدل را در گفتگو تغییر می‌دهد؛ مانند برنامه‌نویس، مترجم یا خلاصه‌ساز. کاربران برای هر گفتگو یک دستیار برمی‌گزینند و دمای هر دستیار (در صورت تنظیم) جایگزین دمای عمومی می‌شود.</p>
+    <p class="muted agents-intro">هر دستیار یک «نقش» با دستورالعمل ویژه است که رفتار مدل را در گفتگو تغییر می‌دهد؛ مانند برنامه‌نویس، مترجم یا خلاصه‌ساز. مدل پیش‌فرض هر دستیار هنگام انتخاب آن به‌صورت خودکار روی گفتگو اعمال می‌شود و کاربر می‌تواند بعداً آن را تغییر دهد.</p>
+    <div class="set-actions agent-profiles">
+      <span class="muted small">اعمال مدل پیشنهادی روی دستیارهای پیش‌فرض:</span>
+      <button type="button" id="profile-cpu" class="btn ghost small">CPU</button>
+      <button type="button" id="profile-gpu8" class="btn ghost small">GPU ۸GB</button>
+      <button type="button" id="profile-gpu12" class="btn ghost small">GPU ۱۲GB</button>
+    </div>
     <div id="agents-list" class="agents-list"></div>
     <div class="agent-editor" id="agent-editor">
       <div class="agent-editor-head">
@@ -1446,6 +1501,10 @@ async function renderAgentsAdmin() {
       <div class="set-field"><label>توضیح کوتاه</label><input id="ag-desc" maxlength="200" placeholder="در یک جمله این دستیار چه می‌کند" value="${editing ? escapeHtml(editing.description) : ''}"></div>
       <div class="set-field"><label>دستورالعمل (System Prompt)</label><textarea id="ag-prompt" rows="7" placeholder="به مدل بگو چگونه رفتار کند…">${editing ? escapeHtml(editing.prompt) : ''}</textarea><div class="hint">این متن به دستورالعمل پایهٔ گپ‌یار افزوده می‌شود و لحن/تخصص پاسخ را تعیین می‌کند.</div></div>
       <div class="set-field ag-temp-field"><label>دما (اختیاری — خالی = پیش‌فرض)</label><input id="ag-temp" type="number" step="0.1" min="0" max="2" placeholder="0.7" value="${editing && editing.temperature != null ? editing.temperature : ''}"></div>
+      <div class="set-row">
+        <div class="set-field"><label>مدل پیش‌فرض دستیار</label><select id="ag-model">${modelSelectOptions(editing ? editing.model : '', false)}</select><div class="hint">هنگام انتخاب این دستیار، مدل گفتگو خودکار روی این مقدار تنظیم می‌شود.</div></div>
+        <div class="set-field"><label>mmproj (حالت تصویری)</label><select id="ag-mmproj">${modelSelectOptions(editing ? editing.mmproj : '', true)}</select></div>
+      </div>
       <div class="set-actions"><button id="ag-save" class="btn">${editing ? 'ذخیرهٔ تغییرات' : 'افزودن دستیار'}</button><span id="ag-note" class="set-note"></span></div>
     </div>
   `;
@@ -1465,6 +1524,7 @@ async function renderAgentsAdmin() {
     nameEl.textContent = a.name;
     if (a.builtin) { const b = document.createElement('span'); b.className = 'builtin-badge'; b.textContent = 'پیش‌فرض'; nameEl.appendChild(b); }
     if (a.temperature != null) { const t = document.createElement('span'); t.className = 'temp-badge'; t.textContent = 'دما ' + a.temperature; nameEl.appendChild(t); }
+    if (a.model) { const mb = document.createElement('span'); mb.className = 'temp-badge'; mb.textContent = 'مدل ' + prettyModel(a.model); mb.title = a.model; nameEl.appendChild(mb); }
     card.querySelector('.a-desc').textContent = a.description || '—';
     card.querySelector('.a-edit').addEventListener('click', () => { editingAgentId = a.id; renderAgentsAdmin(); setTimeout(() => { $('#agent-editor').scrollIntoView({ block: 'nearest' }); $('#ag-name').focus(); }, 30); });
     card.querySelector('.a-del').addEventListener('click', async () => {
@@ -1482,6 +1542,21 @@ async function renderAgentsAdmin() {
   $('#emoji-picks').querySelectorAll('.emoji-pick').forEach((b) => b.addEventListener('click', () => { $('#ag-emoji').value = b.dataset.e; }));
   $('#ag-cancel').addEventListener('click', () => { editingAgentId = null; renderAgentsAdmin(); });
   $('#ag-save').addEventListener('click', saveAgentForm);
+  const applyProfile = async (profile, label) => {
+    if (!confirm(`مدل پیش‌فرض دستیارهای پیش‌فرض با پروفایل «${label}» جایگزین شود؟`)) return;
+    try {
+      const r = await api('/api/agents/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ profile }) });
+      let msg = `پروفایل ${label} روی ${r.updated} دستیار اعمال شد`;
+      if (r.missing && r.missing.length) msg += `؛ ${r.missing.length} مدل یافت نشد`;
+      toast(msg);
+      if (r.missing && r.missing.length) console.warn('مدل‌های یافت‌نشده:', r.missing);
+      await renderAgentsAdmin();
+      await loadModels();
+    } catch (err) { toast('خطا: ' + err.message); }
+  };
+  $('#profile-cpu').addEventListener('click', () => applyProfile('cpu', 'CPU'));
+  $('#profile-gpu8').addEventListener('click', () => applyProfile('gpu8', 'GPU ۸GB'));
+  $('#profile-gpu12').addEventListener('click', () => applyProfile('gpu12', 'GPU ۱۲GB'));
 }
 
 async function saveAgentForm() {
@@ -1493,7 +1568,10 @@ async function saveAgentForm() {
   const tempRaw = $('#ag-temp').value.trim();
   const temperature = tempRaw === '' ? null : Number(tempRaw);
   if (temperature !== null && (!Number.isFinite(temperature) || temperature < 0 || temperature > 2)) { note('دما باید بین ۰ و ۲ یا خالی باشد.'); return; }
-  const body = { name, emoji: $('#ag-emoji').value.trim() || '✨', description: $('#ag-desc').value.trim(), prompt, temperature };
+  const body = {
+    name, emoji: $('#ag-emoji').value.trim() || '✨', description: $('#ag-desc').value.trim(), prompt, temperature,
+    model: $('#ag-model').value || null, mmproj: $('#ag-mmproj').value || '',
+  };
   const btn = $('#ag-save');
   btn.disabled = true;
   try {
