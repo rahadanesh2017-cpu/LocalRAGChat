@@ -18,7 +18,6 @@ const state = {
   selectedModel: null,
   settings: null,
   pendingModel: '',
-  pendingMmproj: '',
   agents: [],
   pendingAgent: '',
   pendingThinking: 'off',
@@ -265,10 +264,10 @@ async function newConversation() {
   if (state.activeId && state.messages.length === 0) { $('#input').focus(); return; }
   const c = await api('/api/conversations', {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ model: state.pendingModel || undefined, mmproj: state.pendingMmproj || undefined, agentId: state.pendingAgent || undefined, thinking: state.pendingThinking || undefined }),
+    body: JSON.stringify({ model: state.pendingModel || undefined, agentId: state.pendingAgent || undefined, thinking: state.pendingThinking || undefined }),
   });
   state.activeId = c.id;
-  state.pendingModel = ''; state.pendingMmproj = ''; state.pendingAgent = ''; state.pendingThinking = 'off';
+  state.pendingModel = ''; state.pendingAgent = ''; state.pendingThinking = 'off';
   state.messages = [];
   state.attachedDocs = new Set();
   $('#chat-title').textContent = c.title;
@@ -472,11 +471,11 @@ async function sendMessage() {
   if (!state.activeId) {
     const c = await api('/api/conversations', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: state.pendingModel || undefined, mmproj: state.pendingMmproj || undefined, agentId: state.pendingAgent || undefined, thinking: state.pendingThinking || undefined }),
+      body: JSON.stringify({ model: state.pendingModel || undefined, agentId: state.pendingAgent || undefined, thinking: state.pendingThinking || undefined }),
     });
     state.activeId = c.id;
     state.conversations.unshift({ id: c.id, title: c.title, model: c.model || null, mmproj: c.mmproj || '', agent_id: c.agent_id || null, thinking: c.thinking || 'off', created_at: Date.now(), updated_at: Date.now(), preview: '' });
-    state.pendingModel = ''; state.pendingMmproj = ''; state.pendingAgent = ''; state.pendingThinking = 'off';
+    state.pendingModel = ''; state.pendingAgent = ''; state.pendingThinking = 'off';
     state.messages = [];
     state.attachedDocs = new Set();
     renderDocs();
@@ -734,11 +733,11 @@ async function uploadToChat(files) {
   if (!state.activeId) {
     const c = await api('/api/conversations', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: state.pendingModel || undefined, mmproj: state.pendingMmproj || undefined, agentId: state.pendingAgent || undefined, thinking: state.pendingThinking || undefined }),
+      body: JSON.stringify({ model: state.pendingModel || undefined, agentId: state.pendingAgent || undefined, thinking: state.pendingThinking || undefined }),
     });
     state.activeId = c.id;
     state.conversations.unshift({ id: c.id, title: c.title, model: c.model || null, mmproj: c.mmproj || '', agent_id: c.agent_id || null, thinking: c.thinking || 'off', created_at: Date.now(), updated_at: Date.now(), preview: '' });
-    state.pendingModel = ''; state.pendingMmproj = ''; state.pendingAgent = ''; state.pendingThinking = 'off';
+    state.pendingModel = ''; state.pendingAgent = ''; state.pendingThinking = 'off';
     state.messages = []; state.attachedDocs = new Set();
     $('#chat-title').textContent = c.title;
     renderMessages(); renderConvModelBar();
@@ -810,17 +809,6 @@ function populateConvModelSelects() {
     opt.title = f.ref;
     modelSel.appendChild(opt);
   }
-  const mpSel = $('#conv-mmproj');
-  mpSel.innerHTML = '<option value="">متنی</option>';
-  const mps = m.files.filter((x) => x.mmproj);
-  for (const f of mps) {
-    const opt = document.createElement('option');
-    opt.value = f.ref;
-    opt.textContent = 'تصویری' + (sourceLabel(f) ? ' — ' + sourceLabel(f) : '');
-    opt.title = f.ref;
-    mpSel.appendChild(opt);
-  }
-  mpSel.hidden = mps.length === 0;
 }
 
 function currentConv() {
@@ -877,10 +865,7 @@ async function saveConvAgent() {
   if (!state.activeId) {
     state.pendingAgent = agentId;
     const a = state.agents.find((x) => x.id === agentId);
-    if (a && a.model) {
-      state.pendingModel = a.model;
-      state.pendingMmproj = a.mmproj || '';
-    }
+    if (a && a.model) state.pendingModel = a.model;
     $('#conv-model-note').textContent = agentId ? 'نقش و مدل پیشنهادی برای گفتگوی جدید اعمال می‌شود' : '';
     renderConvModelBar();
     return;
@@ -907,13 +892,9 @@ async function saveConvAgent() {
 function renderConvModelBar() {
   const conv = currentConv();
   const model = conv ? (conv.model || '') : state.pendingModel;
-  const mmproj = conv ? (conv.mmproj || '') : state.pendingMmproj;
   const modelSel = $('#conv-model');
   const modelOpt = [...modelSel.options].find((o) => sameModel(o.value, model));
   modelSel.value = modelOpt ? modelOpt.value : '';
-  const mmSel = $('#conv-mmproj');
-  const mmOpt = [...mmSel.options].find((o) => sameModel(o.value, mmproj));
-  mmSel.value = mmOpt ? mmOpt.value : '';
   const agentSel = $('#conv-agent');
   const agent = activeAgentId();
   agentSel.value = [...agentSel.options].some((o) => o.value === agent) ? agent : '';
@@ -925,23 +906,21 @@ function renderConvModelBar() {
 
 async function saveConvModel() {
   const model = $('#conv-model').value;
-  const mmproj = $('#conv-mmproj').value;
   if (!state.activeId) {
     state.pendingModel = model;
-    state.pendingMmproj = mmproj;
-    $('#conv-model-note').textContent = (model || mmproj) ? 'برای گفتگوی جدید اعمال می‌شود' : '';
+    $('#conv-model-note').textContent = model ? 'برای گفتگوی جدید اعمال می‌شود' : '';
     updateVisionUI();
     renderThinkingUI();
     return;
   }
   try {
-    await api('/api/conversations/' + state.activeId, {
+    const r = await api('/api/conversations/' + state.activeId, {
       method: 'PATCH', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: model || null, mmproj }),
+      body: JSON.stringify({ model: model || null }),
     });
     const conv = currentConv();
-    if (conv) { conv.model = model || null; conv.mmproj = mmproj; }
-    $('#conv-model-note').textContent = (model || mmproj) ? 'با ارسال بعدی اعمال می‌شود' : '';
+    if (conv) { conv.model = r.model !== undefined ? r.model : (model || null); conv.mmproj = r.mmproj || ''; }
+    $('#conv-model-note').textContent = model ? 'با ارسال بعدی اعمال می‌شود' : '';
     updateVisionUI();
     renderThinkingUI();
   } catch (err) {
@@ -950,9 +929,25 @@ async function saveConvModel() {
   }
 }
 
-function updateVisionUI() {
+function modelEntry(ref) {
+  if (!state.models || !ref) return null;
+  return state.models.files.find((f) => !f.mmproj && sameModel(f.ref, ref)) || null;
+}
+
+function currentVisionOn() {
   const conv = currentConv();
-  const vision = conv ? Boolean(conv.mmproj) : Boolean(state.pendingMmproj || state.status.vision);
+  const model = conv ? (conv.model || (state.models && state.models.active)) : (state.pendingModel || (state.models && state.models.active));
+  const entry = modelEntry(model);
+  if (entry) {
+    if (entry.mmprojMode === 'none') return false;
+    return Boolean(entry.pairedMmproj || (conv && conv.mmproj));
+  }
+  if (conv) return Boolean(conv.mmproj);
+  return Boolean(state.status.vision);
+}
+
+function updateVisionUI() {
+  const vision = currentVisionOn();
   $('#attach').hidden = !vision;
   if (!vision && state.pendingImages.length) clearAttachments();
 }
@@ -1050,7 +1045,7 @@ function renderModels() {
     const size = (f.size / 1073741824).toFixed(1) + ' GB';
     el.innerHTML =
       (m.isAdmin ? '<input type="radio" name="model"' + (selected ? ' checked' : '') + '>' : '') +
-      '<div class="info"><div class="name"></div><div class="meta">' + size + (active ? ' · فعال' : '') + (src ? ' · ' + escapeHtml(src) : '') + '</div></div>' +
+      '<div class="info"><div class="name"></div><div class="meta">' + size + (active ? ' · فعال' : '') + (f.pairedMmproj ? ' · تصویری' : '') + (src ? ' · ' + escapeHtml(src) : '') + '</div></div>' +
       (m.isAdmin && f.source === 'models' && !active ? '<button class="del" title="حذف فایل">' + ICON_TRASH + '</button>' : '');
     el.querySelector('.name').textContent = prettyModel(f.name);
     el.querySelector('.name').title = f.ref;
@@ -1067,25 +1062,58 @@ function renderModels() {
     }
     list.appendChild(el);
   }
+  renderMmprojChoice(m);
+}
+
+function renderMmprojChoice(m) {
   const sel = $('#mmproj-select');
-  sel.innerHTML = '<option value="">بدون mmproj (متنی)</option>';
+  if (!sel) return;
+  const entry = modelEntry(state.selectedModel || m.active);
+  sel.innerHTML = '';
+  const auto = document.createElement('option');
+  auto.value = '__auto__';
+  auto.textContent = 'خودکار' + (entry && entry.mmprojMode === 'auto' && entry.pairedMmproj ? ' — ' + prettyModel(entry.pairedMmproj) : '');
+  sel.appendChild(auto);
+  const none = document.createElement('option');
+  none.value = '__none__';
+  none.textContent = 'بدون تصویر';
+  sel.appendChild(none);
   for (const f of m.files.filter((x) => x.mmproj)) {
     const opt = document.createElement('option');
     opt.value = f.ref;
     opt.textContent = f.name + (sourceLabel(f) ? ' — ' + sourceLabel(f) : '');
-    if (sameModel(f.ref, m.activeMmproj)) opt.selected = true;
     sel.appendChild(opt);
+  }
+  if (entry && entry.mmprojMode === 'none') {
+    sel.value = '__none__';
+  } else if (entry && entry.mmprojMode === 'explicit' && entry.pairedMmproj) {
+    if (![...sel.options].some((o) => o.value === entry.pairedMmproj)) {
+      const opt = document.createElement('option');
+      opt.value = entry.pairedMmproj;
+      opt.textContent = entry.pairedMmproj;
+      sel.appendChild(opt);
+    }
+    sel.value = entry.pairedMmproj;
+  } else {
+    sel.value = '__auto__';
+  }
+  const hint = $('#mmproj-hint');
+  if (hint) {
+    if (!entry) hint.textContent = 'برای دیدن وضعیت تصویری، یک مدل را از فهرست بالا انتخاب کنید.';
+    else if (entry.pairedMmproj) hint.textContent = (entry.mmprojMode === 'auto' ? 'جفت‌شدهٔ خودکار: ' : 'انتخاب‌شده: ') + entry.pairedMmproj;
+    else hint.textContent = 'برای این مدل پروجکشن تصویری فعال نیست.';
   }
 }
 
 async function applyModel() {
   const btn = $('#model-apply');
+  const model = state.selectedModel || state.models.active;
   btn.disabled = true;
   btn.textContent = 'در حال بارگذاری…';
   try {
     await api('/api/models/select', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model: state.selectedModel, mmproj: $('#mmproj-select').value }),
+      body: JSON.stringify({ model, mmproj: $('#mmproj-select').value }),
     });
     state.selectedModel = null;
     await loadModels();
@@ -1096,26 +1124,26 @@ async function applyModel() {
   btn.textContent = 'اعمال و بارگذاری مدل';
 }
 
-function importModel(file) {
-  const prog = $('#model-progress');
-  const fill = $('#model-progress-fill');
-  const text = $('#model-progress-text');
-  prog.hidden = false;
-  const xhr = new XMLHttpRequest();
-  xhr.open('POST', '/api/models/import?name=' + encodeURIComponent(file.name));
-  xhr.upload.onprogress = (e) => {
-    if (e.lengthComputable) {
-      fill.style.width = Math.round((e.loaded / e.total) * 100) + '%';
-      text.textContent = Math.round(e.loaded / 1048576) + ' / ' + Math.round(e.total / 1048576) + ' MB';
-    }
-  };
-  xhr.onload = async () => {
-    prog.hidden = true;
-    if (xhr.status === 201) await loadModels();
-    else { try { alert(JSON.parse(xhr.responseText).error); } catch { alert('خطا در آپلود مدل'); } }
-  };
-  xhr.onerror = () => { prog.hidden = true; alert('خطا در آپلود مدل'); };
-  xhr.send(file);
+async function addModelByPath() {
+  const input = $('#model-path');
+  const value = input.value.trim();
+  if (!value) { input.focus(); return; }
+  const btn = $('#model-add-path');
+  btn.disabled = true;
+  try {
+    const r = await api('/api/models/add', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: value }),
+    });
+    input.value = '';
+    await loadModels();
+    state.selectedModel = r.ref;
+    renderModels();
+    toast('مدل اضافه شد: ' + prettyModel(r.name));
+  } catch (err) {
+    alert('خطا: ' + err.message);
+  }
+  btn.disabled = false;
 }
 
 /* ---------- image attachments ---------- */
@@ -1837,7 +1865,6 @@ function init() {
   });
   $('#export-btn').addEventListener('click', exportConversation);
   $('#conv-model').addEventListener('change', saveConvModel);
-  $('#conv-mmproj').addEventListener('change', saveConvModel);
   $('#conv-agent').addEventListener('change', saveConvAgent);
   $('#agent-badge').addEventListener('click', () => { $('#conv-agent').focus(); });
   $('#conv-thinking').addEventListener('change', saveConvThinking);
@@ -1872,10 +1899,9 @@ function init() {
     if (e.dataTransfer.files.length) uploadToChat(e.dataTransfer.files);
   });
   $('#model-apply').addEventListener('click', applyModel);
-  $('#model-import').addEventListener('click', () => $('#model-file').click());
-  $('#model-file').addEventListener('change', (e) => {
-    if (e.target.files.length) importModel(e.target.files[0]);
-    e.target.value = '';
+  $('#model-add-path').addEventListener('click', addModelByPath);
+  $('#model-path').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') { e.preventDefault(); addModelByPath(); }
   });
 
   const dz = $('#dropzone');

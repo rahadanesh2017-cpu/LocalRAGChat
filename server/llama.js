@@ -157,10 +157,11 @@ function logChatTail(n = 8) {
   console.error('[llama:log] ' + chatLog.slice(-n).join('\n[llama:log] '));
 }
 
-async function waitHealthy(port, timeoutMs, isCurrent) {
+async function waitHealthy(port, timeoutMs, isCurrent, child) {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
     if (!isCurrent()) throw new Error('superseded');
+    if (child && child.exitCode !== null) throw new Error(`model process exited (${child.exitCode})`);
     try {
       const res = await fetch(`http://127.0.0.1:${port}/health`, { signal: AbortSignal.timeout(2000) });
       if (res.ok) return;
@@ -168,6 +169,17 @@ async function waitHealthy(port, timeoutMs, isCurrent) {
     await new Promise((r) => setTimeout(r, 500));
   }
   throw new Error('health check timeout');
+}
+
+function loadFailureMessage() {
+  const projection = chatLog.filter((line) => /mmproj|multimodal/i.test(line)).slice(-2).join(' ').trim();
+  const hits = chatLog.filter((line) => /error|failed|unable|out of memory|unsupported|not supported/i.test(line));
+  const tail = (projection || hits.slice(-2).join(' ')).trim();
+  if (!tail) return 'بارگذاری مدل ناموفق بود؛ لاگ موتور را بررسی کنید';
+  const hint = projection
+    ? ' پروجکشن تصویری با این نسخهٔ llama.cpp سازگار نیست؛ در تب مدل‌ها «بدون تصویر» را انتخاب کنید یا mmproj سازگار بدهید.'
+    : '';
+  return `بارگذاری مدل ناموفق بود: ${tail.slice(0, 400)}${hint}`;
 }
 
 function chatArgs(backend, model, mmproj) {
@@ -238,7 +250,7 @@ function startChat(plan, model = config.chatModel, mmproj = config.mmproj) {
       }
     }
   });
-  waitHealthy(config.chatPort, 240000, isCurrent).then(() => {
+  waitHealthy(config.chatPort, 240000, isCurrent, child).then(() => {
     if (!isCurrent()) return;
     chatReady = true;
     if (plan.backend === 'gpu') {
@@ -249,6 +261,11 @@ function startChat(plan, model = config.chatModel, mmproj = config.mmproj) {
     }
   }).catch((err) => {
     if (!isCurrent()) return;
+    if (child.exitCode !== null) {
+      console.error(`[llama:chat] ${loadFailureMessage()}`);
+      logChatTail();
+      return;
+    }
     if (plan.backend === 'gpu') {
       gpuNote = gpuFailReason(chatLog);
       console.error(`[llama:chat] GPU not healthy: ${err.message} — ${gpuNote}`);
@@ -266,11 +283,15 @@ function startChat(plan, model = config.chatModel, mmproj = config.mmproj) {
       return;
     }
     console.log('[llama:chat] model still loading; continuing to wait');
-    waitHealthy(config.chatPort, Infinity, isCurrent).then(() => {
+    waitHealthy(config.chatPort, Infinity, isCurrent, child).then(() => {
       if (!isCurrent()) return;
       chatReady = true;
       console.log(`[llama:chat] ready on port ${config.chatPort} (cpu)`);
-    }).catch(() => {});
+    }).catch(() => {
+      if (!isCurrent() || child.exitCode === null) return;
+      console.error(`[llama:chat] ${loadFailureMessage()}`);
+      logChatTail();
+    });
   });
 }
 
@@ -293,7 +314,7 @@ function startEmbed() {
   child.stdout.on('data', () => {});
   child.stderr.on('data', () => {});
   child.on('exit', () => { embedReady = false; });
-  waitHealthy(config.embedPort, 180000, () => !shuttingDown).then(() => {
+  waitHealthy(config.embedPort, 180000, () => !shuttingDown, child).then(() => {
     embedReady = true;
     console.log(`[llama:embed] ready on port ${config.embedPort}`);
   }).catch((err) => console.error(`[llama:embed] not healthy: ${err.message}`));
@@ -334,7 +355,7 @@ function startRerank() {
     rerankReady = false;
     if (!shuttingDown) console.error(`[llama:rerank] exited with code ${code}`);
   });
-  waitHealthy(config.rerankPort, 180000, () => !shuttingDown).then(() => {
+  waitHealthy(config.rerankPort, 180000, () => !shuttingDown, child).then(() => {
     rerankReady = true;
     console.log(`[llama:rerank] ready on port ${config.rerankPort}`);
   }).catch((err) => {
@@ -443,7 +464,7 @@ export function ensureChatModel(model, mmproj) {
     let child = spawnChat(plan, t.model, t.mmproj);
     child.on('exit', () => { if (isCurrent() && chatChild === child) chatReady = false; });
     try {
-      await waitHealthy(config.chatPort, 240000, isCurrent);
+      await waitHealthy(config.chatPort, 240000, isCurrent, child);
     } catch (err) {
       if (!isCurrent()) throw new Error('تعویض مدل لغو شد');
       if (plan.backend === 'gpu') {
@@ -456,9 +477,18 @@ export function ensureChatModel(model, mmproj) {
         plan = { backend: 'cpu' };
         child = spawnChat(plan, t.model, t.mmproj);
         child.on('exit', () => { if (isCurrent() && chatChild === child) chatReady = false; });
-        await waitHealthy(config.chatPort, 240000, isCurrent);
+        try {
+          await waitHealthy(config.chatPort, 240000, isCurrent, child);
+        } catch (fallbackErr) {
+          if (!isCurrent()) throw new Error('تعویض مدل لغو شد');
+          if (chatChild === child) { try { child.kill(); } catch {} }
+          logChatTail();
+          throw new Error(child.exitCode !== null ? loadFailureMessage() : String(fallbackErr.message || fallbackErr));
+        }
       } else {
-        throw err;
+        if (chatChild === child) { try { child.kill(); } catch {} }
+        logChatTail();
+        throw new Error(child.exitCode !== null ? loadFailureMessage() : String(err.message || err));
       }
     }
     if (!isCurrent()) throw new Error('تعویض مدل لغو شد');

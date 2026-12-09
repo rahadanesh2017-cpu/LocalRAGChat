@@ -105,7 +105,6 @@
               <option value="medium">تفکر: متوسط</option>
               <option value="high">تفکر: کامل</option>
             </select>
-            <select id="conv-mmproj" class="chip-select chip-vision" title="حالت تصویری این گفتگو" hidden></select>
           </div>
           <div class="composer-send">
             <button id="send" class="send-btn" title="ارسال">
@@ -149,14 +148,18 @@
       <div id="model-current" class="muted"></div>
       <div id="model-list"></div>
       <div id="model-admin-controls">
-        <label class="field-label">پروجکشن تصویری (mmproj) — فقط برای مدل‌های Vision</label>
+        <label class="field-label">پروجکشن تصویری مدل انتخابی (mmproj)</label>
         <select id="mmproj-select"></select>
+        <div id="mmproj-hint" class="hint"></div>
         <button id="model-apply" class="primary-btn">اعمال و بارگذاری مدل</button>
-        <div id="model-progress" hidden><div class="bar"><div id="model-progress-fill"></div></div><span id="model-progress-text"></span></div>
-        <button id="model-import" class="ghost-btn">افزودن مدل GGUF از فایل…</button>
-        <input type="file" id="model-file" accept=".gguf" hidden>
+        <label class="field-label">افزودن مدل با مسیر (بدون کپی)</label>
+        <div id="model-path-row">
+          <input id="model-path" placeholder="E:\AI-Models\model.gguf یا مسیر پوشه">
+          <button id="model-add-path" class="ghost-btn">افزودن</button>
+        </div>
+        <div class="hint">مسیر فایل GGUF یا پوشهٔ مدل را وارد کنید؛ فایل کپی نمی‌شود و پوشهٔ والد به فهرست مدل‌ها اضافه می‌شود.</div>
       </div>
-      <p class="muted small">فایل‌های GGUF را می‌توانید مستقیم در پوشهٔ models هم کپی کنید و این لیست را تازه کنید. مدل‌های بزرگ روی CPU کند هستند.</p>
+      <p class="muted small">مدل‌های Vision/Omni اگر mmproj در همان پوشه داشته باشند خودکار جفت می‌شوند؛ در غیر این صورت از همین کادر انتخاب کنید. مدل‌های بزرگ روی CPU کند هستند.</p>
     </div>
   </aside>
 </div>

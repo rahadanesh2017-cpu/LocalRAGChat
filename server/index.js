@@ -15,7 +15,7 @@ import {
 } from './auth.js';
 import { startLlama, shutdown, status, chatStream, switchChatModel, restartLlama, restartRerank, ensureChatModel, isChatModelLoaded, isThinkingModel } from './llama.js';
 import { ingestDocument, search, supportedExt, invalidateVectorCache } from './rag.js';
-import { listModels, resolveModelRef, validChatRef, validMmprojRef, invalidateModelIndex } from './models.js';
+import { listModels, resolveModelRef, validChatRef, validMmprojRef, invalidateModelIndex, modelPairing, mmprojForModel } from './models.js';
 import { conversationToDocx } from './export.js';
 import { startWhisper, shutdownWhisper, restartWhisper, whisperStatus, transcribe } from './whisper.js';
 import { APP_INFO, CREDITS } from './appinfo.js';
@@ -80,7 +80,7 @@ function buildMessages(history, sources, agent) {
         try {
           const buf = fs.readFileSync(path.join(UPLOADS_DIR, name));
           const ext = path.extname(name).slice(1);
-          parts.push({ type: 'image_url', image_url: { url: `data:image/${ext === 'jpg' ? 'jpeg' : ext};base64,${buf.toString('base64')}` } });
+          parts.push({ type: 'image_url', image_url: { url: buf.toString('base64') } });
         } catch {}
       }
       msgs.push({ role: 'user', content: parts });
@@ -124,6 +124,11 @@ function validModelName(n) {
 
 function validMmprojName(n) {
   return validMmprojRef(n);
+}
+
+function isUnder(parent, child) {
+  const rel = path.relative(parent, child);
+  return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 function validAgentId(id) {
@@ -211,8 +216,11 @@ async function handleChat(req, res, body, user) {
   if (!conv) return json(res, 404, { error: 'گفتگو یافت نشد' });
   if (activeConversations.has(conversationId)) return json(res, 409, { error: 'تا پایان پاسخ فعلی صبر کنید' });
 
-  const targetModel = conv.model || null;
-  const targetMmproj = conv.mmproj || '';
+  const targetModel = conv.model || loadConfig().chatModel;
+  const pairing = targetModel ? modelPairing(targetModel) : null;
+  let targetMmproj = pairing ? (pairing.mmproj || conv.mmproj || '') : (conv.mmproj || '');
+  if (pairing && pairing.mode === 'none') targetMmproj = '';
+  if (!conv.model && !targetMmproj) targetMmproj = loadConfig().mmproj || '';
   const thinking = conv.thinking || 'off';
   const agent = conv.agent_id ? db.prepare('SELECT prompt, temperature FROM agents WHERE id = ?').get(conv.agent_id) : null;
   const wantVision = Array.isArray(images) && images.length > 0;
@@ -541,23 +549,25 @@ async function route(req, res) {
     let b = {};
     const raw = (await readBody(req, 65536)).toString('utf8');
     if (raw.trim()) { try { b = JSON.parse(raw); } catch { return json(res, 400, { error: 'درخواست نامعتبر است' }); } }
-    let model = null, mmproj = '', agentId = null;
+    let model = null, mmprojOverride, agentId = null;
     if (b.agentId) {
       if (!validAgentId(String(b.agentId))) return json(res, 400, { error: 'دستیار انتخاب‌شده معتبر نیست' });
       agentId = String(b.agentId);
       const ag = db.prepare('SELECT model, mmproj FROM agents WHERE id = ?').get(agentId);
-      if (ag && ag.model) { model = ag.model; mmproj = ag.mmproj || ''; }
+      if (ag && ag.model) { model = ag.model; if (ag.mmproj) mmprojOverride = ag.mmproj; }
     }
     if (b.model) {
       if (!validModelName(String(b.model))) return json(res, 400, { error: 'فایل مدل نامعتبر است' });
       model = String(b.model);
-      if (b.mmproj === undefined) mmproj = '';
+      mmprojOverride = undefined;
     }
-    if (b.mmproj) { if (!validMmprojName(String(b.mmproj))) return json(res, 400, { error: 'فایل mmproj نامعتبر است' }); mmproj = String(b.mmproj); }
-    if (!model && !mmproj) {
-      const c = loadConfig();
-      model = c.chatModel || null;
-      mmproj = c.mmproj || '';
+    if (b.mmproj) { if (!validMmprojName(String(b.mmproj))) return json(res, 400, { error: 'فایل mmproj نامعتبر است' }); mmprojOverride = String(b.mmproj); }
+    if (!model) model = loadConfig().chatModel || null;
+    let mmproj;
+    if (mmprojOverride !== undefined) mmproj = mmprojOverride;
+    else {
+      mmproj = mmprojForModel(model);
+      if (!mmproj && !b.agentId && !b.model) mmproj = loadConfig().mmproj || '';
     }
     const thinking = b.thinking === undefined ? 'off' : b.thinking;
     if (!validThinking(thinking)) return json(res, 400, { error: 'سطح تفکر نامعتبر است' });
@@ -613,6 +623,9 @@ async function route(req, res) {
         const m = b.model ? String(b.model) : null;
         if (m && !validModelName(m)) return json(res, 400, { error: 'فایل مدل نامعتبر است' });
         db.prepare('UPDATE conversations SET model = ? WHERE id = ?').run(m, id);
+        if (b.mmproj === undefined) {
+          db.prepare('UPDATE conversations SET mmproj = ? WHERE id = ?').run(m ? mmprojForModel(m) : '', id);
+        }
       }
       if (b.mmproj !== undefined) {
         const mp = b.mmproj ? String(b.mmproj) : '';
@@ -626,7 +639,8 @@ async function route(req, res) {
         if (agId && b.model === undefined && b.mmproj === undefined) {
           const ag = db.prepare('SELECT model, mmproj FROM agents WHERE id = ?').get(agId);
           if (ag && ag.model) {
-            db.prepare('UPDATE conversations SET model = ?, mmproj = ? WHERE id = ?').run(ag.model, ag.mmproj || '', id);
+            const mmproj = ag.mmproj || mmprojForModel(ag.model);
+            db.prepare('UPDATE conversations SET model = ?, mmproj = ? WHERE id = ?').run(ag.model, mmproj, id);
           }
         }
       }
@@ -725,9 +739,12 @@ async function route(req, res) {
         if (resolveModelRef(preset.model)) model = preset.model;
         else missing.push(preset.model);
       }
-      if (model && preset.mmproj) {
-        if (resolveModelRef(preset.mmproj)) mmproj = preset.mmproj;
-        else missing.push(preset.mmproj);
+      if (model) {
+        if (preset.mmproj) {
+          if (resolveModelRef(preset.mmproj)) mmproj = preset.mmproj;
+          else missing.push(preset.mmproj);
+        }
+        if (!mmproj) mmproj = mmprojForModel(model);
       }
       db.prepare('UPDATE agents SET model = ?, mmproj = ?, updated_at = ? WHERE id = ?')
         .run(model, mmproj, Date.now(), id);
@@ -763,9 +780,51 @@ async function route(req, res) {
     const files = listModels().map((f) => ({
       name: f.name, ref: f.ref, source: f.source, size: f.size,
       mmproj: f.mmproj, thinking: isThinkingModel(f.name),
+      pairedMmproj: f.pairedMmproj || '', mmprojMode: f.mmprojMode || '',
     }));
     const st = status();
     return json(res, 200, { files, active: cfg.chatModel, activeMmproj: cfg.mmproj, backend: cfg.backend, activeBackend: st.backend, gpuBuild: st.gpuBuild, gpuNote: st.gpuNote, busy: activeChats > 0, isAdmin });
+  }
+  if (p === '/api/models/add' && req.method === 'POST') {
+    if (!adminOnly()) return;
+    const b = JSON.parse((await readBody(req, 65536)).toString('utf8'));
+    const input = String(b.path || '').trim();
+    if (!input || input.length > 400 || !path.isAbsolute(input)) {
+      return json(res, 400, { error: 'یک مسیر مطلق معتبر وارد کنید' });
+    }
+    let stat;
+    try { stat = fs.statSync(input); } catch { return json(res, 400, { error: 'این مسیر پیدا نشد' }); }
+    const resolved = path.resolve(input);
+    let dir, file = null;
+    if (stat.isDirectory()) dir = resolved;
+    else if (stat.isFile()) {
+      if (!resolved.toLowerCase().endsWith('.gguf')) return json(res, 400, { error: 'فایل باید .gguf باشد' });
+      if (/mmproj/i.test(path.basename(resolved))) return json(res, 400, { error: 'این فایل mmproj است؛ آن را به‌عنوان پروجکشن مدل انتخاب کنید' });
+      dir = path.dirname(resolved);
+      file = resolved;
+    } else return json(res, 400, { error: 'مسیر باید فایل یا پوشه باشد' });
+    let realDir;
+    try { realDir = fs.realpathSync(dir); } catch { return json(res, 400, { error: 'دسترسی به این پوشه ممکن نیست' }); }
+    const cfg = loadConfig();
+    const dirs = (cfg.extraModelDirs || []).slice();
+    const covered = [MODELS_DIR, ...dirs].some((d) => {
+      try { return isUnder(fs.realpathSync(d), realDir); } catch { return false; }
+    });
+    if (!covered) {
+      if (dirs.length >= 10) return json(res, 400, { error: 'حداکثر ۱۰ پوشهٔ مدل خارجی مجاز است' });
+      saveConfig({ extraModelDirs: [...dirs, dir] });
+      invalidateModelIndex();
+    }
+    const models = listModels().filter((f) => !f.mmproj);
+    const realFile = file ? fs.realpathSync(file) : null;
+    const added = file
+      ? models.find((f) => { try { return fs.realpathSync(f.path) === realFile; } catch { return false; } })
+      : models.find((f) => { try { return isUnder(realDir, fs.realpathSync(f.path)); } catch { return false; } });
+    if (!added) {
+      if (!covered) { saveConfig({ extraModelDirs: dirs }); invalidateModelIndex(); }
+      return json(res, 400, { error: 'در این مسیر مدل GGUF معتبری پیدا نشد' });
+    }
+    return json(res, 201, { ok: true, ref: added.ref, name: added.name, dir });
   }
   if (p === '/api/models/select' && req.method === 'POST') {
     if (!adminOnly()) return;
@@ -774,41 +833,27 @@ async function route(req, res) {
       return json(res, 400, { error: 'فایل مدل نامعتبر است' });
     }
     if (path.basename(model) === loadConfig().embedModel) return json(res, 400, { error: 'این فایل مدل امبدینگ است و برای چت مناسب نیست' });
-    if (mmproj && (typeof mmproj !== 'string' || !validMmprojName(mmproj))) return json(res, 400, { error: 'فایل mmproj نامعتبر است' });
     if (activeChats > 0) return json(res, 409, { error: 'تا پایان پاسخ فعلی صبر کنید' });
-    await switchChatModel(model, mmproj || '');
-    return json(res, 200, { ok: true });
-  }
-  if (p === '/api/models/import' && req.method === 'POST') {
-    if (!adminOnly()) return;
-    const name = path.basename(url.searchParams.get('name') || '');
-    if (!/^[\w\-. ()\[\]]+\.gguf$/i.test(name)) return json(res, 400, { error: 'نام فایل باید .gguf باشد' });
-    const dest = path.join(MODELS_DIR, name);
-    if (fs.existsSync(dest)) return json(res, 409, { error: 'فایلی با این نام وجود دارد' });
-    await new Promise((resolve, reject) => {
-      const ws = fs.createWriteStream(dest);
-      let size = 0;
-      let aborted = false;
-      req.on('data', (c) => {
-        size += c.length;
-        if (size > 15 * 1024 * 1024 * 1024 && !aborted) {
-          aborted = true;
-          req.destroy();
-          ws.destroy();
-          fs.promises.unlink(dest).catch(() => {});
-          reject(new Error('حجم فایل بیش از حد مجاز است'));
-        }
-      });
-      req.pipe(ws);
-      ws.on('finish', () => { if (!aborted) resolve(); });
-      ws.on('error', (err) => { fs.promises.unlink(dest).catch(() => {}); reject(err); });
-      req.on('error', () => { ws.destroy(); fs.promises.unlink(dest).catch(() => {}); });
-    });
+    const key = path.basename(model);
+    const mapping = { ...(loadConfig().modelMmproj || {}) };
+    for (const k of Object.keys(mapping)) if (k.toLowerCase() === key.toLowerCase()) delete mapping[k];
+    if (mmproj === '__auto__' || mmproj == null) {
+      // auto: find a projection next to the model (or none)
+    } else if (mmproj === '__none__' || mmproj === '') {
+      mapping[key] = '__none__';
+    } else if (typeof mmproj === 'string' && validMmprojName(mmproj)) {
+      mapping[key] = mmproj;
+    } else {
+      return json(res, 400, { error: 'فایل mmproj نامعتبر است' });
+    }
+    saveConfig({ modelMmproj: mapping });
     invalidateModelIndex();
-    return json(res, 201, { ok: true, name });
+    const effectiveMmproj = mmprojForModel(model);
+    await switchChatModel(model, effectiveMmproj);
+    return json(res, 200, { ok: true, mmproj: effectiveMmproj });
   }
   const modelDelMatch = p.match(/^\/api\/models\/(.+)$/);
-  if (modelDelMatch && req.method === 'DELETE' && modelDelMatch[1] !== 'select' && modelDelMatch[1] !== 'import') {
+  if (modelDelMatch && req.method === 'DELETE' && modelDelMatch[1] !== 'select' && modelDelMatch[1] !== 'add') {
     if (!adminOnly()) return;
     const name = path.basename(decodeURIComponent(modelDelMatch[1]));
     const target = path.join(MODELS_DIR, name);
