@@ -99,7 +99,7 @@
             <span class="chip-divider"></span>
             <select id="conv-agent" class="chip-select chip-agent" title="نقش یا دستیار این گفتگو"></select>
             <select id="conv-model" class="chip-select" title="مدل این گفتگو"></select>
-            <select id="conv-thinking" class="chip-select chip-thinking" title="سطح تفکر مدل" hidden>
+            <select id="conv-thinking" class="chip-select chip-thinking" title="سطح تفکر مدل">
               <option value="off">تفکر: خاموش</option>
               <option value="low">تفکر: کوتاه</option>
               <option value="medium">تفکر: متوسط</option>
@@ -115,6 +115,10 @@
             </button>
           </div>
         </div>
+      </div>
+      <div id="token-meter" class="token-meter" hidden>
+        <span id="token-meter-text"></span>
+        <span class="token-track"><span id="token-meter-fill"></span></span>
       </div>
       <div class="composer-hint"><span id="conv-model-note"></span><span class="hint-keys">Enter ارسال · Shift+Enter خط جدید</span></div>
     </div>
@@ -146,24 +150,31 @@
     </div>
     <div id="tab-models" class="tab-body" hidden>
       <div id="model-current" class="muted"></div>
-      <div id="model-list"></div>
+      <div id="model-load-status" class="model-load-status" hidden>
+        <span class="spinner"></span><span id="model-load-text">در حال بارگذاری مدل…</span>
+      </div>
+      <p id="model-steps" class="muted small model-steps">۱) مدل را از فهرست انتخاب کنید · ۲) پروجکشن تصویری را بررسی کنید · ۳) «بارگذاری» را بزنید. برای بارگذاری سریع می‌توانید مستقیم روی «بارگذاری» کنار هر مدل بزنید.</p>
       <div id="model-admin-controls">
+        <div id="model-selected" class="model-selected"></div>
         <label class="field-label">پروجکشن تصویری مدل انتخابی (mmproj)</label>
         <select id="mmproj-select"></select>
         <div id="mmproj-hint" class="hint"></div>
-        <button id="model-apply" class="primary-btn">اعمال و بارگذاری مدل</button>
-        <label class="field-label">افزودن مدل با مسیر (بدون کپی)</label>
-        <div id="model-path-row">
-          <input id="model-path" placeholder="E:\AI-Models\model.gguf یا مسیر پوشه">
-          <button id="model-add-path" class="ghost-btn">افزودن</button>
-        </div>
-        <div id="model-browse-row">
-          <button id="model-browse-file" type="button" class="ghost-btn">انتخاب فایل…</button>
-          <button id="model-browse-folder" type="button" class="ghost-btn">انتخاب پوشه…</button>
-        </div>
-        <div class="hint">مسیر فایل GGUF یا پوشهٔ مدل را وارد کنید یا با پنجرهٔ ویندوز انتخاب کنید؛ فایل کپی نمی‌شود و پوشهٔ والد به فهرست مدل‌ها اضافه می‌شود.</div>
+        <button id="model-apply" class="primary-btn">انتخاب و بارگذاری مدل</button>
+        <details id="model-add-panel">
+          <summary>افزودن مدل جدید (مسیر یا پنجرهٔ انتخاب)</summary>
+          <div id="model-path-row">
+            <input id="model-path" placeholder="E:\AI-Models\model.gguf یا مسیر پوشه">
+            <button id="model-add-path" class="ghost-btn">افزودن</button>
+          </div>
+          <div id="model-browse-row">
+            <button id="model-browse-file" type="button" class="ghost-btn">انتخاب فایل…</button>
+            <button id="model-browse-folder" type="button" class="ghost-btn">انتخاب پوشه…</button>
+          </div>
+          <div class="hint">مسیر فایل GGUF یا پوشهٔ مدل را وارد کنید یا با پنجرهٔ ویندوز انتخاب کنید؛ فایل کپی نمی‌شود و مدل بلافاصله به فهرست اضافه می‌شود.</div>
+        </details>
       </div>
-      <p class="muted small">مدل‌های Vision/Omni اگر mmproj در همان پوشه داشته باشند خودکار جفت می‌شوند؛ در غیر این صورت از همین کادر انتخاب کنید. مدل‌های بزرگ روی CPU کند هستند.</p>
+      <div id="model-list"></div>
+      <p class="muted small">مدل‌های Vision/Omni اگر mmproj در همان پوشه داشته باشند خودکار جفت می‌شوند؛ در غیر این صورت از کادر بالا انتخاب کنید. مدل‌های بزرگ روی CPU کند هستند.</p>
     </div>
   </aside>
 </div>

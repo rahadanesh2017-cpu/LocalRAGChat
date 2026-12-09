@@ -19,6 +19,8 @@ CREATE TABLE IF NOT EXISTS messages (
   role TEXT NOT NULL,
   content TEXT NOT NULL,
   sources TEXT,
+  prompt_tokens INTEGER,
+  completion_tokens INTEGER,
   created_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conv_id, id);
@@ -74,6 +76,9 @@ CREATE TABLE IF NOT EXISTS agents (
 
 for (const [table, col] of [['conversations', 'user_id'], ['documents', 'user_id'], ['messages', 'images'], ['conversations', 'model'], ['conversations', 'mmproj'], ['conversations', 'agent_id'], ['conversations', 'thinking'], ['messages', 'reasoning'], ['agents', 'model'], ['agents', 'mmproj']]) {
   try { db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} TEXT`); } catch {}
+}
+for (const col of ['prompt_tokens', 'completion_tokens']) {
+  try { db.exec(`ALTER TABLE messages ADD COLUMN ${col} INTEGER`); } catch {}
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_conversations_user ON conversations(user_id, updated_at);');
 db.exec('CREATE INDEX IF NOT EXISTS idx_documents_user ON documents(user_id, created_at);');

@@ -127,38 +127,76 @@ function validMmprojName(n) {
   return validMmprojRef(n);
 }
 
-const PICK_FILE_SCRIPT = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+const PICK_PRELUDE = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
+Add-Type @"
+using System;
+using System.Runtime.InteropServices;
+public static class GapYarWindow {
+  public delegate bool EnumProc(IntPtr hWnd, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr lp);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int n);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hWnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+  public static IntPtr FindDialog(uint pid, IntPtr skip) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      uint p;
+      GetWindowThreadProcessId(h, out p);
+      if (p == pid && h != skip && IsWindowVisible(h)) { found = h; return false; }
+      return true;
+    }, IntPtr.Zero);
+    return found;
+  }
+}
+"@
 $owner = New-Object System.Windows.Forms.Form
+$owner.Text = 'GapYar'
 $owner.TopMost = $true
 $owner.ShowInTaskbar = $false
-$owner.Opacity = 0
+$owner.FormBorderStyle = 'None'
+$owner.Opacity = 0.01
 $owner.Size = New-Object System.Drawing.Size(1, 1)
 $owner.StartPosition = 'Manual'
-$owner.Location = New-Object System.Drawing.Point(-2000, -2000)
+$owner.Location = New-Object System.Drawing.Point(0, 0)
 $owner.Show()
-$d = New-Object System.Windows.Forms.OpenFileDialog
+$owner.Activate()
+$global:gapSkip = $owner.Handle
+$global:gapPid = [uint32]$PID
+$global:gapTimer = New-Object System.Windows.Forms.Timer
+$global:gapTimer.Interval = 200
+$global:gapTimer.Add_Tick({
+  param($sender, $eventArgs)
+  $h = [GapYarWindow]::FindDialog($global:gapPid, $global:gapSkip)
+  if ($h -ne [IntPtr]::Zero) {
+    [GapYarWindow]::SetWindowPos($h, [IntPtr](-1), 0, 0, 0, 0, 0x43) | Out-Null
+    [GapYarWindow]::ShowWindow($h, 9) | Out-Null
+    [GapYarWindow]::BringWindowToTop($h) | Out-Null
+    [GapYarWindow]::SetForegroundWindow($h) | Out-Null
+    $sender.Stop()
+  }
+})
+`;
+
+const PICK_FILE_SCRIPT = PICK_PRELUDE + `$d = New-Object System.Windows.Forms.OpenFileDialog
 $d.Title = 'انتخاب فایل مدل GGUF'
 $d.Filter = 'مدل GGUF (*.gguf)|*.gguf'
 $d.CheckFileExists = $true
 $d.Multiselect = $false
+$global:gapTimer.Start()
 if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.FileName) }
+$global:gapTimer.Stop()
 $owner.Close()`;
 
-const PICK_FOLDER_SCRIPT = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-Add-Type -AssemblyName System.Windows.Forms
-$owner = New-Object System.Windows.Forms.Form
-$owner.TopMost = $true
-$owner.ShowInTaskbar = $false
-$owner.Opacity = 0
-$owner.Size = New-Object System.Drawing.Size(1, 1)
-$owner.StartPosition = 'Manual'
-$owner.Location = New-Object System.Drawing.Point(-2000, -2000)
-$owner.Show()
-$d = New-Object System.Windows.Forms.FolderBrowserDialog
+const PICK_FOLDER_SCRIPT = PICK_PRELUDE + `$d = New-Object System.Windows.Forms.FolderBrowserDialog
 $d.Description = 'انتخاب پوشهٔ مدل'
 $d.ShowNewFolderButton = $false
+$global:gapTimer.Start()
 if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }
+$global:gapTimer.Stop()
 $owner.Close()`;
 
 function pickNativePath(kind) {
@@ -339,9 +377,21 @@ async function streamChat(res, { conversationId, message, useRag, images, conv, 
     let full = '';
     let reasoning = '';
     let reasoningSeen = false;
+    let usage = null;
     const genOpts = { signal: abort.signal, thinking };
     if (agent && agent.temperature != null) genOpts.temperature = agent.temperature;
     for await (const part of chatStream(msgs, genOpts)) {
+      if (part.type === 'usage') {
+        const u = part.usage || {};
+        usage = {
+          prompt_tokens: Number(u.prompt_tokens || 0),
+          completion_tokens: Number(u.completion_tokens || 0),
+          total_tokens: Number(u.total_tokens || 0),
+        };
+        if (!usage.total_tokens) usage.total_tokens = usage.prompt_tokens + usage.completion_tokens;
+        send('usage', { ...usage, context: loadConfig().contextSize });
+        continue;
+      }
       if (part.type === 'reasoning') {
         reasoningSeen = true;
         reasoning += part.text;
@@ -358,12 +408,12 @@ async function streamChat(res, { conversationId, message, useRag, images, conv, 
 
     let messageId = null;
     if (full) {
-      const result = db.prepare('INSERT INTO messages (conv_id, role, content, reasoning, sources, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-        .run(conversationId, 'assistant', full, reasoning || null, sources.length ? JSON.stringify(sources.map((s, i) => ({ n: i + 1, docName: s.docName, content: s.content, score: s.score }))) : null, Date.now());
+      const result = db.prepare('INSERT INTO messages (conv_id, role, content, reasoning, sources, prompt_tokens, completion_tokens, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(conversationId, 'assistant', full, reasoning || null, sources.length ? JSON.stringify(sources.map((s, i) => ({ n: i + 1, docName: s.docName, content: s.content, score: s.score }))) : null, usage ? usage.prompt_tokens : null, usage ? usage.completion_tokens : null, Date.now());
       messageId = Number(result.lastInsertRowid);
       db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?').run(Date.now(), conversationId);
     }
-    send('done', { messageId });
+    send('done', { messageId, usage });
   } catch (err) {
     send('error', { error: String(err.message || err) });
   } finally {
@@ -579,7 +629,7 @@ async function route(req, res) {
 
   if (p === '/api/status' && req.method === 'GET') {
     const docs = db.prepare("SELECT COUNT(*) AS n FROM documents WHERE status = 'ready' AND user_id = ?").get(user.id).n;
-    return json(res, 200, { ...status(), ...whisperStatus(), documents: docs, user });
+    return json(res, 200, { ...status(), ...whisperStatus(), documents: docs, contextSize: loadConfig().contextSize, user });
   }
 
   if (p === '/api/conversations' && req.method === 'GET') {
@@ -732,7 +782,7 @@ async function route(req, res) {
   const msgsMatch = p.match(/^\/api\/conversations\/([\w-]+)\/messages$/);
   if (msgsMatch && req.method === 'GET') {
     if (!ownedConv(msgsMatch[1], user.id)) return json(res, 404, { error: 'گفتگو یافت نشد' });
-    const rows = db.prepare('SELECT id, role, content, reasoning, sources, images, created_at FROM messages WHERE conv_id = ? ORDER BY id').all(msgsMatch[1]);
+    const rows = db.prepare('SELECT id, role, content, reasoning, sources, images, prompt_tokens, completion_tokens, created_at FROM messages WHERE conv_id = ? ORDER BY id').all(msgsMatch[1]);
     return json(res, 200, rows.map((r) => ({
       ...r,
       sources: r.sources ? JSON.parse(r.sources) : null,

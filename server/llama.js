@@ -570,12 +570,15 @@ const THINKING_STEER = 'Okay, I have thought enough. Now I will write the final 
 
 export function isThinkingModel(name) {
   const n = String(name || '').toLowerCase();
-  if (!n || /instruct/.test(n)) return false;
-  return /qwen3|deepseek|reason|thinking|magistral/.test(n);
+  if (!n) return false;
+  return /qwen3|deepseek|reason|thinking|magistral|qwq|(^|[^a-z])r1([^0-9]|$)/.test(n);
 }
 
 export async function* chatStream(messages, { temperature = config.temperature, maxTokens = config.maxTokens, signal, thinking = 'off' } = {}) {
-  const body = { model: 'local-model', messages, stream: true, temperature, max_tokens: maxTokens };
+  const body = {
+    model: 'local-model', messages, stream: true, temperature, max_tokens: maxTokens,
+    stream_options: { include_usage: true },
+  };
   if (isThinkingModel(activeModel || config.chatModel)) {
     if (thinking === 'off' || !THINKING_BUDGETS[thinking]) {
       body.chat_template_kwargs = { enable_thinking: false };
@@ -608,6 +611,7 @@ export async function* chatStream(messages, { temperature = config.temperature, 
       if (payload === '[DONE]') return;
       try {
         const json = JSON.parse(payload);
+        if (json.usage) yield { type: 'usage', usage: json.usage };
         const delta = json.choices?.[0]?.delta;
         if (delta?.content) yield { type: 'token', text: delta.content };
         else if (delta?.reasoning_content) yield { type: 'reasoning', text: delta.reasoning_content };

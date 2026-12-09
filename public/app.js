@@ -25,6 +25,8 @@ const state = {
   voiceOut: false,
   recording: false,
   about: null,
+  modelBusy: false,
+  lastUsage: null,
 };
 
 const ICON_CHAT = '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.02 2 11c0 2.5 1.16 4.76 3.05 6.36L4 22l4.9-2.45c.98.26 2.02.45 3.1.45 5.52 0 10-4.02 10-9S17.52 2 12 2z"/></svg>';
@@ -146,6 +148,45 @@ function renderMarkdown(src) {
 function faDate(ts) {
   return new Date(ts).toLocaleDateString('fa-IR', { month: 'short', day: 'numeric' }) +
     ' ' + new Date(ts).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function faNum(n) {
+  return Number(n || 0).toLocaleString('fa-IR');
+}
+
+function renderTokenMeter(usage) {
+  const meter = $('#token-meter');
+  if (!meter) return;
+  const context = Number((usage && usage.context) || state.status.contextSize || 0);
+  if (!context) { meter.hidden = true; return; }
+  const prompt = Number((usage && usage.prompt_tokens) || 0);
+  const completion = Number((usage && usage.completion_tokens) || 0);
+  const total = Number((usage && usage.total_tokens) || (prompt + completion));
+  meter.hidden = false;
+  const fill = $('#token-meter-fill');
+  if (usage && (prompt || completion || total)) {
+    const remain = Math.max(0, context - total);
+    $('#token-meter-text').textContent = `مصرف این پاسخ: ${faNum(total)} از ${faNum(context)} توکن · باقی‌مانده: ${faNum(remain)}`;
+    const pct = Math.min(100, Math.round((total / context) * 100));
+    fill.style.width = pct + '%';
+    fill.className = pct >= 90 ? 'danger' : pct >= 70 ? 'warn' : '';
+  } else {
+    $('#token-meter-text').textContent = `زمینهٔ مدل: ${faNum(context)} توکن`;
+    fill.style.width = '0%';
+    fill.className = '';
+  }
+}
+
+function restoreTokenMeter() {
+  const last = [...state.messages].reverse().find((m) => m.role === 'assistant'
+    && (m.prompt_tokens != null || m.completion_tokens != null));
+  state.lastUsage = last ? {
+    prompt_tokens: Number(last.prompt_tokens || 0),
+    completion_tokens: Number(last.completion_tokens || 0),
+    total_tokens: Number(last.prompt_tokens || 0) + Number(last.completion_tokens || 0),
+    context: state.status.contextSize,
+  } : null;
+  renderTokenMeter(state.lastUsage);
 }
 
 async function api(path, opts = {}) {
@@ -316,10 +357,13 @@ function renderMessages() {
     box.querySelectorAll('.suggestions button').forEach((b) => {
       b.addEventListener('click', () => { $('#input').value = b.textContent; $('#input').focus(); });
     });
+    state.lastUsage = null;
+    renderTokenMeter(null);
     return;
   }
   for (const m of state.messages) appendMessageEl(m);
   box.scrollTop = box.scrollHeight;
+  restoreTokenMeter();
 }
 
 function appendMessageEl(m) {
@@ -357,6 +401,14 @@ function appendMessageEl(m) {
         row.appendChild(chip);
       }
       el.appendChild(row);
+    }
+    if (m.prompt_tokens != null || m.completion_tokens != null) {
+      const prompt = Number(m.prompt_tokens || 0);
+      const completion = Number(m.completion_tokens || 0);
+      const meta = document.createElement('div');
+      meta.className = 'msg-usage';
+      meta.textContent = `مصرف: ${faNum(prompt + completion)} توکن (${faNum(prompt)} پرامپت + ${faNum(completion)} پاسخ)`;
+      el.appendChild(meta);
     }
   }
   if (m.id) appendMessageActions(el, m);
@@ -506,6 +558,7 @@ async function sendMessage() {
   let thinkEl = null;
   let thinkTextEl = null;
   let sources = [];
+  let usage = null;
   let assistantMessageId = null;
   let errMsg = null;
   let aborted = false;
@@ -584,8 +637,19 @@ async function sendMessage() {
         if (name === 'model') {
           if (payload.loading) body.innerHTML = '<span class="muted">در حال بارگذاری مدل این گفتگو…</span> <span class="cursor"></span>';
         } else if (name === 'user') userMsg.id = payload.messageId;
-        else if (name === 'done') assistantMessageId = payload.messageId;
-        else if (name === 'sources') sources = payload;
+        else if (name === 'done') {
+          assistantMessageId = payload.messageId;
+          if (!usage && payload.usage) {
+            usage = { ...payload.usage, context: state.status.contextSize };
+            state.lastUsage = usage;
+            renderTokenMeter(usage);
+          }
+        } else if (name === 'sources') sources = payload;
+        else if (name === 'usage') {
+          usage = payload;
+          state.lastUsage = usage;
+          renderTokenMeter(usage);
+        }
         else if (name === 'thinking') {
           reasoningText += payload.delta;
           buildThink();
@@ -639,7 +703,20 @@ async function sendMessage() {
     e.textContent = 'خطا: ' + errMsg;
     el.appendChild(e);
   }
-  const assistantMsg = { id: assistantMessageId, role: 'assistant', content: full, reasoning: reasoningText || null, sources: sources.length ? sources : null };
+  state.lastUsage = usage;
+  renderTokenMeter(usage);
+  if (usage) {
+    const meta = document.createElement('div');
+    meta.className = 'msg-usage';
+    meta.textContent = `مصرف: ${faNum(usage.total_tokens)} توکن (${faNum(usage.prompt_tokens)} پرامپت + ${faNum(usage.completion_tokens)} پاسخ)`;
+    el.appendChild(meta);
+  }
+  const assistantMsg = {
+    id: assistantMessageId, role: 'assistant', content: full, reasoning: reasoningText || null,
+    sources: sources.length ? sources : null,
+    prompt_tokens: usage ? usage.prompt_tokens : null,
+    completion_tokens: usage ? usage.completion_tokens : null,
+  };
   if (state.activeId === conversationId && el.isConnected) {
     state.messages.push(assistantMsg);
     if (userMsg.id && userEl.isConnected) appendMessageActions(userEl, userMsg);
@@ -881,6 +958,8 @@ async function saveConvAgent() {
       if (r.model !== undefined) conv.model = r.model;
       if (r.mmproj !== undefined) conv.mmproj = r.mmproj;
     }
+    state.lastUsage = null;
+    renderTokenMeter(null);
     $('#conv-model-note').textContent = agentId ? 'نقش و مدل پیشنهادی اعمال شد' : '';
     renderConvModelBar();
   } catch (err) {
@@ -920,6 +999,8 @@ async function saveConvModel() {
     });
     const conv = currentConv();
     if (conv) { conv.model = r.model !== undefined ? r.model : (model || null); conv.mmproj = r.mmproj || ''; }
+    state.lastUsage = null;
+    renderTokenMeter(null);
     $('#conv-model-note').textContent = model ? 'با ارسال بعدی اعمال می‌شود' : '';
     updateVisionUI();
     renderThinkingUI();
@@ -959,9 +1040,13 @@ function currentModelName() {
 }
 
 function modelThinkingCapable(name) {
-  if (!state.models || !name) return false;
-  const f = state.models.files.find((x) => !x.mmproj && sameModel(x.ref, name));
-  return Boolean(f && f.thinking);
+  if (!name) return false;
+  if (state.models) {
+    const f = state.models.files.find((x) => !x.mmproj && sameModel(x.ref, name));
+    if (f) return Boolean(f.thinking);
+  }
+  const n = String(name).split(/[\\/]/).pop().toLowerCase();
+  return /qwen3|deepseek|reason|thinking|magistral|qwq|(^|[^a-z])r1([^0-9]|$)/.test(n);
 }
 
 function renderThinkingToggle() {
@@ -974,7 +1059,12 @@ function renderThinkingToggle() {
 function renderThinkingUI() {
   const sel = $('#conv-thinking');
   if (!sel) return;
-  sel.hidden = !modelThinkingCapable(currentModelName());
+  const capable = modelThinkingCapable(currentModelName());
+  sel.hidden = false;
+  sel.classList.toggle('thinking-unsupported', !capable);
+  sel.title = capable
+    ? 'سطح تفکر مدل'
+    : 'این مدل احتمالاً تفکر را پشتیبانی نمی‌کند؛ تنظیم برای مدل‌های Qwen3/DeepSeek-R1/Thinking اعمال می‌شود.';
   const conv = currentConv();
   const level = conv ? (conv.thinking || 'off') : state.pendingThinking;
   sel.value = [...sel.options].some((o) => o.value === level) ? level : 'off';
@@ -1032,11 +1122,25 @@ function renderModels() {
   const engine = m.activeBackend === 'gpu'
     ? 'GPU ' + (m.gpuBuild === 'cuda' ? 'CUDA' : m.gpuBuild === 'vulkan' ? 'Vulkan' : '')
     : 'CPU';
-  $('#model-current').textContent = 'پیش‌فرض گفتگوهای جدید: ' + prettyModel(m.active) + (m.activeMmproj ? ' + تصویری' : '') + ' · موتور فعال: ' + engine.trim() + (m.gpuNote ? ' — ' + m.gpuNote : '');
+  const activeEntry = modelEntry(m.active);
+  const activeVision = m.activeMmproj || (activeEntry && activeEntry.pairedMmproj);
+  $('#model-current').textContent = 'پیش‌فرض گفتگوهای جدید: ' + prettyModel(m.active) + (activeVision ? ' + تصویری' : '') + ' · موتور فعال: ' + engine.trim() + (m.gpuNote ? ' — ' + m.gpuNote : '');
   $('#model-admin-controls').hidden = !m.isAdmin;
+  $('#model-steps').hidden = !m.isAdmin;
+  const applyBtn = $('#model-apply');
+  if (applyBtn) {
+    applyBtn.disabled = state.modelBusy;
+    applyBtn.textContent = state.modelBusy ? 'در حال بارگذاری…' : 'انتخاب و بارگذاری مدل';
+  }
   const list = $('#model-list');
   list.innerHTML = '';
-  for (const f of m.files.filter((x) => !x.mmproj)) {
+  const models = m.files.filter((x) => !x.mmproj).sort((a, b) => {
+    const aa = sameModel(a.ref, m.active);
+    const bb = sameModel(b.ref, m.active);
+    if (aa !== bb) return aa ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
+  for (const f of models) {
     const selected = sameModel(f.ref, state.selectedModel);
     const active = sameModel(f.ref, m.active);
     const src = sourceLabel(f);
@@ -1046,11 +1150,24 @@ function renderModels() {
     el.innerHTML =
       (m.isAdmin ? '<input type="radio" name="model"' + (selected ? ' checked' : '') + '>' : '') +
       '<div class="info"><div class="name"></div><div class="meta">' + size + (active ? ' · فعال' : '') + (f.pairedMmproj ? ' · تصویری' : '') + (src ? ' · ' + escapeHtml(src) : '') + '</div></div>' +
+      (m.isAdmin && !active ? '<button class="load" title="انتخاب و بارگذاری این مدل"' + (state.modelBusy ? ' disabled' : '') + '>بارگذاری</button>' : '') +
       (m.isAdmin && f.source === 'models' && !active ? '<button class="del" title="حذف فایل">' + ICON_TRASH + '</button>' : '');
     el.querySelector('.name').textContent = prettyModel(f.name);
     el.querySelector('.name').title = f.ref;
     if (m.isAdmin) {
-      el.addEventListener('click', () => { state.selectedModel = f.ref; renderModels(); });
+      el.addEventListener('click', () => {
+        if (state.modelBusy) return;
+        state.selectedModel = f.ref;
+        renderModels();
+      });
+      const load = el.querySelector('.load');
+      if (load) load.addEventListener('click', async (e) => {
+        e.stopPropagation();
+        if (state.modelBusy) return;
+        state.selectedModel = f.ref;
+        renderModels();
+        await applyModel();
+      });
       const del = el.querySelector('.del');
       if (del) del.addEventListener('click', async (e) => {
         e.stopPropagation();
@@ -1068,7 +1185,14 @@ function renderModels() {
 function renderMmprojChoice(m) {
   const sel = $('#mmproj-select');
   if (!sel) return;
+  sel.disabled = state.modelBusy;
   const entry = modelEntry(state.selectedModel || m.active);
+  const selectedEl = $('#model-selected');
+  if (selectedEl) {
+    selectedEl.textContent = entry
+      ? 'مدل انتخاب‌شده: ' + prettyModel(entry.name) + (sourceLabel(entry) ? ' — ' + sourceLabel(entry) : '')
+      : 'برای شروع، یک مدل را از فهرست پایین انتخاب کنید.';
+  }
   sel.innerHTML = '';
   const auto = document.createElement('option');
   auto.value = '__auto__';
@@ -1099,29 +1223,45 @@ function renderMmprojChoice(m) {
   }
   const hint = $('#mmproj-hint');
   if (hint) {
-    if (!entry) hint.textContent = 'برای دیدن وضعیت تصویری، یک مدل را از فهرست بالا انتخاب کنید.';
+    if (!entry) hint.textContent = 'برای دیدن وضعیت تصویری، یک مدل را از فهرست پایین انتخاب کنید.';
     else if (entry.pairedMmproj) hint.textContent = (entry.mmprojMode === 'auto' ? 'جفت‌شدهٔ خودکار: ' : 'انتخاب‌شده: ') + entry.pairedMmproj;
     else hint.textContent = 'برای این مدل پروجکشن تصویری فعال نیست.';
   }
 }
 
 async function applyModel() {
-  const btn = $('#model-apply');
+  if (state.modelBusy || !state.models) return;
   const model = state.selectedModel || state.models.active;
-  btn.disabled = true;
-  btn.textContent = 'در حال بارگذاری…';
+  if (!model) return;
+  const choice = $('#mmproj-select') ? $('#mmproj-select').value : '__auto__';
+  state.modelBusy = true;
+  renderModels();
+  const status = $('#model-load-status');
+  const text = $('#model-load-text');
+  const started = Date.now();
+  if (status) status.hidden = false;
+  const tick = () => {
+    if (text) text.textContent = `در حال بارگذاری مدل… (${Math.round((Date.now() - started) / 1000)} ثانیه)`;
+  };
+  tick();
+  const timer = setInterval(tick, 1000);
   try {
-    await api('/api/models/select', {
+    const r = await api('/api/models/select', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ model, mmproj: $('#mmproj-select').value }),
+      body: JSON.stringify({ model, mmproj: choice }),
     });
     state.selectedModel = null;
     await loadModels();
+    toast('مدل بارگذاری شد' + (r.mmproj ? ' · حالت تصویری فعال' : ''));
   } catch (err) {
     alert('خطا: ' + err.message);
+  } finally {
+    clearInterval(timer);
+    if (status) status.hidden = true;
+    state.modelBusy = false;
+    renderModels();
+    renderTokenMeter(state.lastUsage);
   }
-  btn.disabled = false;
-  btn.textContent = 'اعمال و بارگذاری مدل';
 }
 
 async function addModelByPath() {
@@ -1839,6 +1979,7 @@ async function pollStatus() {
   try {
     const s = await api('/api/status');
     state.status = s;
+    renderTokenMeter(state.lastUsage);
     const dot = $('#status-dot');
     const text = $('#status-text');
     if (s.chatReady && s.embedReady) {
