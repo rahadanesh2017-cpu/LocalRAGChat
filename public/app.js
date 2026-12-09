@@ -520,6 +520,9 @@ async function sendMessage() {
   if (state.editingMessageId) { toast('ابتدا ویرایش پیام را ذخیره یا لغو کنید'); return; }
   if (!text || state.streaming) return;
   if (!state.status.chatReady) { alert('مدل هنوز در حال بارگذاری است؛ چند لحظه صبر کنید.'); return; }
+  if (state.attachedDocs.size && /(ترجمه|translate)/i.test(text)) {
+    toast('برای ترجمهٔ کامل فایل، از دکمهٔ «ترجمه» کنار سند در تب اسناد استفاده کنید.');
+  }
   if (!state.activeId) {
     const c = await api('/api/conversations', {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -743,12 +746,45 @@ function setStreaming(on) {
 async function loadDocs() {
   state.docs = await api('/api/documents');
   renderDocs();
-  const processing = state.docs.some((d) => d.status === 'processing');
-  if (processing && !state.docsPoll) {
+  const busy = state.docs.some((d) => d.status === 'processing'
+    || (d.translation && d.translation.status === 'running'));
+  if (busy && !state.docsPoll) {
     state.docsPoll = setInterval(loadDocs, 1500);
-  } else if (!processing && state.docsPoll) {
+  } else if (!busy && state.docsPoll) {
     clearInterval(state.docsPoll);
     state.docsPoll = null;
+  }
+}
+
+function miniButton(label, handler) {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'mini';
+  button.textContent = label;
+  button.addEventListener('click', (e) => { e.stopPropagation(); handler(); });
+  return button;
+}
+
+async function startTranslation(doc) {
+  const target = (prompt('زبان مقصد ترجمه (fa = فارسی، en = انگلیسی):', 'fa') || '').trim().toLowerCase();
+  if (target !== 'fa' && target !== 'en') return;
+  try {
+    await api('/api/documents/' + doc.id + '/translate', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ target }),
+    });
+    await loadDocs();
+  } catch (err) {
+    alert('خطا: ' + err.message);
+  }
+}
+
+async function retryDocument(doc) {
+  try {
+    await api('/api/documents/' + doc.id + '/retry', { method: 'POST' });
+    await loadDocs();
+  } catch (err) {
+    alert('خطا: ' + err.message);
   }
 }
 
@@ -763,14 +799,38 @@ function renderDocs() {
     let meta;
     if (d.status === 'processing') meta = '<span class="spinner"></span> در حال پردازش… (' + d.chunks + ' بخش)';
     else if (d.status === 'error') meta = '<span class="err">خطا: ' + escapeHtml(d.error || 'نامشخص') + '</span>';
-    else meta = size + ' · ' + d.chunks + ' بخش';
+    else {
+      meta = size + ' · ' + d.chunks + ' بخش';
+      if (d.translation) {
+        if (d.translation.status === 'running') {
+          meta += ' · <span class="spinner"></span> ترجمه ' + (d.translation.total ? d.translation.done + '/' + d.translation.total : 'در حال آماده‌سازی…');
+        } else if (d.translation.status === 'done') {
+          meta += ' · ترجمه آماده';
+        } else if (d.translation.status === 'error') {
+          meta += ' · <span class="err">خطای ترجمه</span>';
+        }
+      }
+    }
     el.innerHTML =
       '<input type="checkbox" class="doc-attach" title="افزودن/حذف از این گفتگو"' + (attached ? ' checked' : '') + (state.activeId ? '' : ' disabled') + '>' +
       '<div class="ext">' + escapeHtml(d.ext) + '</div>' +
       '<div class="info"><div class="name"></div><div class="meta">' + meta + '</div></div>' +
+      '<div class="doc-actions"></div>' +
       '<button class="del" title="حذف سند">' + ICON_TRASH + '</button>';
     el.querySelector('.name').textContent = d.name;
     el.querySelector('.doc-attach').addEventListener('change', (e) => toggleDocAttachment(d.id, e.target.checked));
+    const actions = el.querySelector('.doc-actions');
+    if (d.status === 'error') {
+      actions.appendChild(miniButton('تلاش دوباره', () => retryDocument(d)));
+    } else if (d.status === 'ready') {
+      if (d.translation && d.translation.status === 'running') {
+        // progress is shown in meta
+      } else if (d.translation && d.translation.status === 'done' && d.translation.download) {
+        actions.appendChild(miniButton('دانلود ترجمه', () => window.open('/api/documents/' + d.id + '/translation/download', '_blank')));
+      } else {
+        actions.appendChild(miniButton(d.translation && d.translation.status === 'error' ? 'ترجمهٔ دوباره' : 'ترجمه', () => startTranslation(d)));
+      }
+    }
     el.querySelector('.del').addEventListener('click', async () => {
       if (!confirm('سند «' + d.name + '» حذف شود؟')) return;
       await api('/api/documents/' + d.id, { method: 'DELETE' });

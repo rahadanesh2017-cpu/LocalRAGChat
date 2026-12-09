@@ -114,7 +114,28 @@ export function chunkText(text, isCode) {
     }
     if (current.trim()) chunks.push(current.trim());
   }
-  return chunks.slice(0, maxChunks);
+  const MAX = 2000, STEP = 1800;
+  const capped = [];
+  for (const chunk of chunks) {
+    if (chunk.length <= MAX) capped.push(chunk);
+    else for (let i = 0; i < chunk.length; i += STEP) capped.push(chunk.slice(i, i + MAX));
+  }
+  return capped.slice(0, maxChunks);
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+async function embedWithRetry(batch) {
+  let lastError = null;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    try {
+      return await embed(batch);
+    } catch (err) {
+      lastError = err;
+      if (attempt < 3) await sleep(1200 * (attempt + 1));
+    }
+  }
+  throw lastError;
 }
 
 let vectorCache = null;
@@ -182,17 +203,16 @@ export async function ingestDocument(docId, filePath, name, ext) {
     const insert = db.prepare('INSERT INTO chunks (doc_id, idx, content, embedding) VALUES (?, ?, ?, ?)');
     for (let i = 0; i < chunks.length; i += 8) {
       const batch = chunks.slice(i, i + 8);
-      const vectors = await embed(batch);
+      const vectors = await embedWithRetry(batch);
       for (let j = 0; j < batch.length; j++) {
         insert.run(docId, i + j, batch[j], Buffer.from(Float32Array.from(vectors[j]).buffer));
       }
       db.prepare('UPDATE documents SET chunks = ? WHERE id = ?').run(i + batch.length, docId);
     }
-    db.prepare("UPDATE documents SET status = 'ready', chunks = ? WHERE id = ?").run(chunks.length, docId);
+    db.prepare("UPDATE documents SET status = 'ready', error = NULL, chunks = ? WHERE id = ?").run(chunks.length, docId);
     invalidateVectorCache();
+    fs.unlink(filePath).catch(() => {});
   } catch (err) {
     db.prepare("UPDATE documents SET status = 'error', error = ? WHERE id = ?").run(String(err.message || err).slice(0, 500), docId);
-  } finally {
-    fs.unlink(filePath).catch(() => {});
   }
 }

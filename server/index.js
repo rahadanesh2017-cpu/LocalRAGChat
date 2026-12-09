@@ -26,6 +26,7 @@ const HOST = cfg0.host || '127.0.0.1';
 let activeChats = 0;
 let browseBusy = false;
 const activeConversations = new Set();
+const translationJobs = new Map();
 
 const MIME = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8',
@@ -422,6 +423,56 @@ async function streamChat(res, { conversationId, message, useRag, images, conv, 
   }
 }
 
+function translationSystemPrompt(target) {
+  return target === 'en'
+    ? 'You are a precise technical translator. Translate the user text into fluent English. Preserve numbers, units, part numbers, names and technical terms. Output only the translation, without explanations.'
+    : 'تو یک مترجم فنی دقیق هستی. متن کاربر را کامل و روان به فارسی ترجمه کن؛ اعداد، واحدها، شماره قطعات، نام‌ها و اصطلاحات فنی را حفظ کن. فقط ترجمه را برگردان و توضیح اضافه نده.';
+}
+
+async function translateChunk(text, target) {
+  const maxTokens = Math.min(4096, Math.max(512, Math.ceil(text.length / 1.5)));
+  const messages = [
+    { role: 'system', content: translationSystemPrompt(target) },
+    { role: 'user', content: text },
+  ];
+  let out = '';
+  for await (const part of chatStream(messages, { temperature: 0.2, maxTokens, thinking: 'off' })) {
+    if (part.type === 'token') out += part.text;
+  }
+  return out.trim();
+}
+
+async function runDocumentTranslation(doc, target, job) {
+  activeChats++;
+  try {
+    const rows = db.prepare('SELECT idx, content FROM chunks WHERE doc_id = ? ORDER BY idx').all(doc.id);
+    if (!rows.length) throw new Error('چانکی برای ترجمه یافت نشد');
+    job.total = rows.length;
+    const parts = [];
+    for (let i = 0; i < rows.length; i++) {
+      if (job.status !== 'running') break;
+      const translated = await translateChunk(rows[i].content, target);
+      if (!translated) throw new Error(`پاسخ خالی از مدل برای بخش ${i + 1}`);
+      parts.push(translated);
+      job.done = i + 1;
+    }
+    if (job.status !== 'running') return;
+    const base = doc.name.replace(/\.[^.]+$/, '').replace(/[\\/:*?"<>|]/g, '_').slice(0, 60) || 'document';
+    const file = path.join(exportsDir(), `${base}-translation-${new Date().toISOString().slice(0, 10)}.txt`);
+    const header = target === 'en' ? `Translation of ${doc.name}` : `ترجمهٔ ${doc.name}`;
+    await fsp.writeFile(file, '\uFEFF' + header + '\n\n' + parts.join('\n\n---\n\n'), 'utf8');
+    job.file = file;
+    job.status = 'done';
+    job.finishedAt = Date.now();
+  } catch (err) {
+    job.status = 'error';
+    job.error = String(err.message || err).slice(0, 500);
+    console.error('translation failed:', job.error);
+  } finally {
+    activeChats--;
+  }
+}
+
 function safeSettings(user) {
   const c = loadConfig();
   const st = status();
@@ -525,6 +576,11 @@ function deleteUserCascade(id) {
   const convs = db.prepare('SELECT id FROM conversations WHERE user_id = ?').all(id);
   for (const c of convs) unlinkImages(messageImageNames(c.id));
   db.prepare('DELETE FROM conversations WHERE user_id = ?').run(id);
+  for (const d of db.prepare('SELECT id FROM documents WHERE user_id = ?').all(id)) {
+    const job = translationJobs.get(d.id);
+    if (job && job.file) fs.promises.unlink(job.file).catch(() => {});
+    translationJobs.delete(d.id);
+  }
   db.prepare('DELETE FROM documents WHERE user_id = ?').run(id);
   db.prepare('DELETE FROM sessions WHERE user_id = ?').run(id);
   db.prepare('DELETE FROM users WHERE id = ?').run(id);
@@ -981,7 +1037,17 @@ async function route(req, res) {
   }
 
   if (p === '/api/documents' && req.method === 'GET') {
-    return json(res, 200, db.prepare('SELECT id, name, ext, size, chunks, status, error, created_at FROM documents WHERE user_id = ? ORDER BY created_at DESC').all(user.id));
+    const rows = db.prepare('SELECT id, name, ext, size, chunks, status, error, created_at FROM documents WHERE user_id = ? ORDER BY created_at DESC').all(user.id);
+    return json(res, 200, rows.map((d) => {
+      const job = translationJobs.get(d.id);
+      return {
+        ...d,
+        translation: job ? {
+          status: job.status, done: job.done, total: job.total, target: job.target,
+          error: job.error || null, download: Boolean(job.file && job.status === 'done'),
+        } : null,
+      };
+    }));
   }
   if (p === '/api/documents' && req.method === 'POST') {
     const name = url.searchParams.get('name') || 'file';
@@ -1000,14 +1066,87 @@ async function route(req, res) {
       .catch((err) => {
         db.prepare("UPDATE documents SET status = 'error', error = ? WHERE id = ?")
           .run(String(err.message || err).slice(0, 500), id);
-        fs.promises.unlink(filePath).catch(() => {});
       });
+    return;
+  }
+  const docRetryMatch = p.match(/^\/api\/documents\/([\w-]+)\/retry$/);
+  if (docRetryMatch && req.method === 'POST') {
+    const doc = db.prepare('SELECT id, name, ext, status FROM documents WHERE id = ? AND user_id = ?').get(docRetryMatch[1], user.id);
+    if (!doc) return json(res, 404, { error: 'سند یافت نشد' });
+    if (doc.status !== 'error') return json(res, 409, { error: 'فقط سندهای خطادار قابل تلاش دوباره هستند' });
+    const filePath = path.join(UPLOADS_DIR, `${doc.id}.${doc.ext}`);
+    if (!fs.existsSync(filePath)) return json(res, 409, { error: 'فایل اصلی این سند حفظ نشده است؛ آن را دوباره آپلود کنید' });
+    db.prepare('DELETE FROM chunks WHERE doc_id = ?').run(doc.id);
+    db.prepare("UPDATE documents SET status = 'processing', error = NULL, chunks = 0 WHERE id = ?").run(doc.id);
+    invalidateVectorCache();
+    json(res, 202, { ok: true, status: 'processing' });
+    waitForEmbed()
+      .then(() => ingestDocument(doc.id, filePath, doc.name, doc.ext))
+      .catch((err) => {
+        db.prepare("UPDATE documents SET status = 'error', error = ? WHERE id = ?")
+          .run(String(err.message || err).slice(0, 500), doc.id);
+      });
+    return;
+  }
+  const docTranslateMatch = p.match(/^\/api\/documents\/([\w-]+)\/translate$/);
+  if (docTranslateMatch && req.method === 'POST') {
+    const doc = db.prepare('SELECT id, name, ext, status FROM documents WHERE id = ? AND user_id = ?').get(docTranslateMatch[1], user.id);
+    if (!doc) return json(res, 404, { error: 'سند یافت نشد' });
+    if (doc.status !== 'ready') return json(res, 409, { error: 'سند هنوز آماده نیست یا در پردازش خطا داشته است' });
+    const existing = translationJobs.get(doc.id);
+    if (existing && existing.status === 'running') return json(res, 409, { error: 'ترجمهٔ این سند در حال انجام است' });
+    if (!status().chatReady) return json(res, 503, { error: 'مدل چت هنوز آماده نیست' });
+    const raw = (await readBody(req, 65536)).toString('utf8');
+    let body = {};
+    if (raw.trim()) { try { body = JSON.parse(raw); } catch {} }
+    const target = body.target === 'en' ? 'en' : 'fa';
+    const job = { status: 'running', done: 0, total: 0, target, startedAt: Date.now() };
+    translationJobs.set(doc.id, job);
+    runDocumentTranslation(doc, target, job).catch((err) => {
+      job.status = 'error';
+      job.error = String(err.message || err).slice(0, 500);
+    });
+    return json(res, 202, { ok: true, translation: { status: 'running', done: 0, total: 0, target } });
+  }
+  const docTrMatch = p.match(/^\/api\/documents\/([\w-]+)\/translation$/);
+  if (docTrMatch && req.method === 'GET') {
+    const doc = db.prepare('SELECT id FROM documents WHERE id = ? AND user_id = ?').get(docTrMatch[1], user.id);
+    if (!doc) return json(res, 404, { error: 'سند یافت نشد' });
+    const job = translationJobs.get(doc.id);
+    if (!job) return json(res, 404, { error: 'ترجمه‌ای برای این سند وجود ندارد' });
+    return json(res, 200, {
+      status: job.status, done: job.done, total: job.total, target: job.target,
+      error: job.error || null, download: Boolean(job.file && job.status === 'done'),
+    });
+  }
+  const docTrDownloadMatch = p.match(/^\/api\/documents\/([\w-]+)\/translation\/download$/);
+  if (docTrDownloadMatch && req.method === 'GET') {
+    const doc = db.prepare('SELECT id FROM documents WHERE id = ? AND user_id = ?').get(docTrDownloadMatch[1], user.id);
+    if (!doc) return json(res, 404, { error: 'سند یافت نشد' });
+    const job = translationJobs.get(doc.id);
+    if (!job || job.status !== 'done' || !job.file || !fs.existsSync(job.file)) {
+      return json(res, 404, { error: 'فایل ترجمه آماده نیست' });
+    }
+    const data = await fsp.readFile(job.file);
+    const fileName = path.basename(job.file);
+    res.writeHead(200, {
+      'Content-Type': 'text/plain; charset=utf-8',
+      'Content-Disposition': `attachment; filename="translation.txt"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+      'Content-Length': data.length,
+    });
+    res.end(data);
     return;
   }
   const docMatch = p.match(/^\/api\/documents\/([\w-]+)$/);
   if (docMatch && req.method === 'DELETE') {
     const doc = db.prepare('SELECT id, ext FROM documents WHERE id = ? AND user_id = ?').get(docMatch[1], user.id);
     if (!doc) return json(res, 404, { error: 'سند یافت نشد' });
+    const job = translationJobs.get(doc.id);
+    if (job) {
+      if (job.status === 'running') job.status = 'cancelled';
+      if (job.file) fs.promises.unlink(job.file).catch(() => {});
+    }
+    translationJobs.delete(doc.id);
     db.prepare('DELETE FROM documents WHERE id = ?').run(doc.id);
     fs.promises.unlink(path.join(UPLOADS_DIR, `${doc.id}.${doc.ext}`)).catch(() => {});
     invalidateVectorCache();

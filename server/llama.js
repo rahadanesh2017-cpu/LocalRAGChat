@@ -27,6 +27,7 @@ let gpuNote = '';
 let activeDir = '';
 let nvidiaCache = null;
 let chatLog = [];
+let embedLog = [];
 const CPU_DIRS = ['bin-cpu', 'bin'];
 const GPU_DIRS = ['bin-cuda', 'bin-vulkan', 'bin-gpu'];
 const BUILD_LABEL = { cuda: 'CUDA', vulkan: 'Vulkan', unknown: 'GPU' };
@@ -155,6 +156,11 @@ function gpuFailReason(lines) {
 function logChatTail(n = 8) {
   if (!chatLog.length) return;
   console.error('[llama:log] ' + chatLog.slice(-n).join('\n[llama:log] '));
+}
+
+function logEmbedTail(n = 6) {
+  if (!embedLog.length) return;
+  console.error('[llama:embed:log] ' + embedLog.slice(-n).join('\n[llama:embed:log] '));
 }
 
 async function waitHealthy(port, timeoutMs, isCurrent, child) {
@@ -296,6 +302,7 @@ function startChat(plan, model = config.chatModel, mmproj = config.mmproj) {
 }
 
 function startEmbed() {
+  if (embedChild && embedChild.exitCode === null) return;
   const args = [
     '-m', resolveInternalModel(config.embedModel),
     '--host', '127.0.0.1', '--port', String(config.embedPort),
@@ -311,13 +318,34 @@ function startEmbed() {
   }
   const child = spawn(path.join(ROOT, dir, SERVER_EXE), args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   embedChild = child;
-  child.stdout.on('data', () => {});
-  child.stderr.on('data', () => {});
-  child.on('exit', () => { embedReady = false; });
+  embedLog = [];
+  const collect = (buf) => {
+    for (const line of buf.toString('utf8').split(/\r?\n/)) {
+      const text = line.trim();
+      if (!text) continue;
+      embedLog.push(text);
+      if (embedLog.length > 80) embedLog.shift();
+    }
+  };
+  child.stdout.on('data', collect);
+  child.stderr.on('data', collect);
+  child.on('exit', (code) => {
+    if (embedChild !== child) return;
+    embedChild = null;
+    embedReady = false;
+    if (shuttingDown) return;
+    console.error(`[llama:embed] exited with code ${code}`);
+    logEmbedTail();
+    setTimeout(() => { if (!shuttingDown) startEmbed(); }, 2000);
+  });
   waitHealthy(config.embedPort, 180000, () => !shuttingDown, child).then(() => {
     embedReady = true;
     console.log(`[llama:embed] ready on port ${config.embedPort}`);
-  }).catch((err) => console.error(`[llama:embed] not healthy: ${err.message}`));
+  }).catch((err) => {
+    embedReady = false;
+    console.error(`[llama:embed] not healthy: ${err.message}`);
+    logEmbedTail();
+  });
 }
 
 function startRerank() {
@@ -404,6 +432,7 @@ export function restartLlama() {
   rerankReady = false;
   try { chatChild?.kill(); } catch {}
   try { embedChild?.kill(); } catch {}
+  embedChild = null;
   try { rerankChild?.kill(); } catch {}
   config = loadConfig();
   setTimeout(() => {

@@ -326,6 +326,12 @@ svg { width: 20px; height: 20px; flex: none; }
   padding: 10px; border-radius: 10px; border: 1px solid var(--border);
   margin-top: 8px; background: var(--panel-2);
 }
+.doc-item .doc-actions { display: flex; gap: 4px; flex: none; }
+.doc-item .mini {
+  font-size: 10px; padding: 3px 6px; border-radius: 6px; white-space: nowrap;
+  border: 1px solid var(--border); color: var(--accent); background: var(--panel);
+}
+.doc-item .mini:hover { background: var(--accent-soft); }
 .doc-item .ext {
   width: 36px; height: 36px; border-radius: 8px; flex: none;
   background: var(--accent-soft); color: var(--accent);
