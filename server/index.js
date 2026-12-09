@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { spawn } from 'node:child_process';
+import { spawn, execFile } from 'node:child_process';
 import db from './db.js';
 import { APP_ROOT, DATA_ROOT, UPLOADS_DIR, MODELS_DIR, INTERNAL_MODELS_DIR, PUBLIC_DIR } from './paths.js';
 import { loadConfig, saveConfig, exportsDir } from './config.js';
@@ -24,6 +24,7 @@ const cfg0 = loadConfig();
 const PORT = cfg0.port;
 const HOST = cfg0.host || '127.0.0.1';
 let activeChats = 0;
+let browseBusy = false;
 const activeConversations = new Set();
 
 const MIME = {
@@ -124,6 +125,52 @@ function validModelName(n) {
 
 function validMmprojName(n) {
   return validMmprojRef(n);
+}
+
+const PICK_FILE_SCRIPT = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$owner.ShowInTaskbar = $false
+$owner.Opacity = 0
+$owner.Size = New-Object System.Drawing.Size(1, 1)
+$owner.StartPosition = 'Manual'
+$owner.Location = New-Object System.Drawing.Point(-2000, -2000)
+$owner.Show()
+$d = New-Object System.Windows.Forms.OpenFileDialog
+$d.Title = 'انتخاب فایل مدل GGUF'
+$d.Filter = 'مدل GGUF (*.gguf)|*.gguf'
+$d.CheckFileExists = $true
+$d.Multiselect = $false
+if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.FileName) }
+$owner.Close()`;
+
+const PICK_FOLDER_SCRIPT = `[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Windows.Forms
+$owner = New-Object System.Windows.Forms.Form
+$owner.TopMost = $true
+$owner.ShowInTaskbar = $false
+$owner.Opacity = 0
+$owner.Size = New-Object System.Drawing.Size(1, 1)
+$owner.StartPosition = 'Manual'
+$owner.Location = New-Object System.Drawing.Point(-2000, -2000)
+$owner.Show()
+$d = New-Object System.Windows.Forms.FolderBrowserDialog
+$d.Description = 'انتخاب پوشهٔ مدل'
+$d.ShowNewFolderButton = $false
+if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { [Console]::Out.Write($d.SelectedPath) }
+$owner.Close()`;
+
+function pickNativePath(kind) {
+  const script = kind === 'folder' ? PICK_FOLDER_SCRIPT : PICK_FILE_SCRIPT;
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', script], {
+      encoding: 'utf8', timeout: 240000, windowsHide: true, maxBuffer: 1024 * 1024,
+    }, (err, stdout, stderr) => {
+      if (err) reject(new Error(String(stderr || err.message).slice(0, 300)));
+      else resolve(String(stdout || '').trim());
+    });
+  });
 }
 
 function isUnder(parent, child) {
@@ -784,6 +831,22 @@ async function route(req, res) {
     }));
     const st = status();
     return json(res, 200, { files, active: cfg.chatModel, activeMmproj: cfg.mmproj, backend: cfg.backend, activeBackend: st.backend, gpuBuild: st.gpuBuild, gpuNote: st.gpuNote, busy: activeChats > 0, isAdmin });
+  }
+  if (p === '/api/models/browse' && req.method === 'POST') {
+    if (!adminOnly()) return;
+    const b = JSON.parse((await readBody(req, 65536)).toString('utf8'));
+    const kind = b.kind === 'folder' ? 'folder' : b.kind === 'file' ? 'file' : null;
+    if (!kind) return json(res, 400, { error: 'نوع انتخاب نامعتبر است' });
+    if (browseBusy) return json(res, 429, { error: 'یک پنجرهٔ انتخاب دیگر باز است' });
+    browseBusy = true;
+    try {
+      const selected = await pickNativePath(kind);
+      return json(res, 200, { path: selected });
+    } catch (err) {
+      return json(res, 500, { error: 'باز کردن پنجرهٔ انتخاب ناموفق بود: ' + String(err.message || err).slice(0, 200) });
+    } finally {
+      browseBusy = false;
+    }
   }
   if (p === '/api/models/add' && req.method === 'POST') {
     if (!adminOnly()) return;

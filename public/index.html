@@ -157,7 +157,11 @@
           <input id="model-path" placeholder="E:\AI-Models\model.gguf یا مسیر پوشه">
           <button id="model-add-path" class="ghost-btn">افزودن</button>
         </div>
-        <div class="hint">مسیر فایل GGUF یا پوشهٔ مدل را وارد کنید؛ فایل کپی نمی‌شود و پوشهٔ والد به فهرست مدل‌ها اضافه می‌شود.</div>
+        <div id="model-browse-row">
+          <button id="model-browse-file" type="button" class="ghost-btn">انتخاب فایل…</button>
+          <button id="model-browse-folder" type="button" class="ghost-btn">انتخاب پوشه…</button>
+        </div>
+        <div class="hint">مسیر فایل GGUF یا پوشهٔ مدل را وارد کنید یا با پنجرهٔ ویندوز انتخاب کنید؛ فایل کپی نمی‌شود و پوشهٔ والد به فهرست مدل‌ها اضافه می‌شود.</div>
       </div>
       <p class="muted small">مدل‌های Vision/Omni اگر mmproj در همان پوشه داشته باشند خودکار جفت می‌شوند؛ در غیر این صورت از همین کادر انتخاب کنید. مدل‌های بزرگ روی CPU کند هستند.</p>
     </div>

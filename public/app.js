@@ -1146,6 +1146,27 @@ async function addModelByPath() {
   btn.disabled = false;
 }
 
+async function browseModel(kind) {
+  const btn = kind === 'folder' ? $('#model-browse-folder') : $('#model-browse-file');
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'در انتظار انتخاب…';
+  try {
+    const r = await api('/api/models/browse', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind }),
+    });
+    if (!r.path) { toast('انتخابی انجام نشد'); return; }
+    $('#model-path').value = r.path;
+    await addModelByPath();
+  } catch (err) {
+    alert('خطا: ' + err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
+
 /* ---------- image attachments ---------- */
 
 function addImages(files) {
@@ -1903,6 +1924,8 @@ function init() {
   $('#model-path').addEventListener('keydown', (e) => {
     if (e.key === 'Enter') { e.preventDefault(); addModelByPath(); }
   });
+  $('#model-browse-file').addEventListener('click', () => browseModel('file'));
+  $('#model-browse-folder').addEventListener('click', () => browseModel('folder'));
 
   const dz = $('#dropzone');
   const fi = $('#file-input');
