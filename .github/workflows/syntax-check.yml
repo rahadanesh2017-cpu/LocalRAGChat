@@ -1,0 +1,24 @@
+name: Syntax check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Check JavaScript syntax
+        run: |
+          for file in server/*.js public/app.js; do
+            echo "checking $file"
+            node --check "$file"
+          done
+      - name: Validate JSON files
+        run: |
+          node -e "const fs=require('fs'); for (const f of ['config.json','server/package.json','server/package-lock.json']) { JSON.parse(fs.readFileSync(f,'utf8')); console.log(f + ' OK'); }"
