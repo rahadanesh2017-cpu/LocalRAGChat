@@ -1,0 +1,569 @@
+<!doctype html>
+<html lang="fa" dir="rtl" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>راهنمای کاربر گپ‌یار</title>
+<style>
+:root {
+  --bg: #eef0f4; --panel: #ffffff; --panel-2: #f7f8fa; --border: #e2e5ea;
+  --text: #1c1f26; --text-2: #6b7280; --accent: #4f6ef7; --accent-soft: #e8edfe;
+  --danger: #dc2626; --ok: #16a34a; --warn: #d97706; --code: #f0f2f7;
+}
+[data-theme="dark"] {
+  --bg: #0e1014; --panel: #161922; --panel-2: #1c2029; --border: #2a2f3a;
+  --text: #e5e7eb; --text-2: #9aa1ad; --accent: #6b8afd; --accent-soft: #232c4a;
+  --danger: #f87171; --ok: #4ade80; --warn: #fbbf24; --code: #10131a;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  font-family: "Segoe UI", Tahoma, "Vazirmatn", sans-serif;
+  background: var(--bg); color: var(--text); font-size: 14px; line-height: 1.9;
+}
+button, input { font: inherit; color: inherit; }
+a { color: var(--accent); }
+.help-shell { height: 100%; display: flex; flex-direction: column; }
+.top {
+  display: flex; align-items: center; gap: 14px; padding: 10px 18px;
+  background: var(--panel); border-bottom: 1px solid var(--border); flex: none;
+}
+.brand { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
+.brand svg { width: 26px; height: 26px; color: var(--accent); }
+.brand h1 { font-size: 15px; font-weight: 800; }
+.brand .ver { font-size: 10px; color: var(--accent); background: var(--accent-soft); padding: 1px 7px; border-radius: 999px; }
+.search { position: relative; flex: 1; max-width: 460px; margin-inline: auto; }
+.search input {
+  width: 100%; padding: 8px 12px; padding-inline-start: 58px;
+  border: 1px solid var(--border); border-radius: 9px;
+  background: var(--panel-2); outline: none; font-size: 13px;
+}
+.search input:focus { border-color: var(--accent); background: var(--panel); }
+.search .kbd-hint { position: absolute; inset-inline-start: 10px; top: 8px; font-size: 10px; color: var(--text-2); pointer-events: none; }
+.results {
+  position: absolute; top: calc(100% + 6px); inset-inline: 0; z-index: 20;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 12px 34px rgba(0,0,0,.18); max-height: 340px; overflow-y: auto; padding: 5px;
+}
+.results button { display: block; width: 100%; text-align: start; background: none; border: 0; cursor: pointer; padding: 8px 10px; border-radius: 7px; }
+.results button:hover, .results button:focus { background: var(--accent-soft); outline: none; }
+.results .r-title { font-size: 12px; font-weight: 700; }
+.results .r-snip { font-size: 11px; color: var(--text-2); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.results .empty { padding: 10px; font-size: 12px; color: var(--text-2); }
+.tools { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.tools button, .tools a {
+  padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border);
+  background: var(--panel-2); color: var(--text); font-size: 11px; text-decoration: none; cursor: pointer;
+}
+.tools button:hover, .tools a:hover { border-color: var(--accent); color: var(--accent); }
+.body { flex: 1; display: flex; min-height: 0; }
+.toc {
+  width: 248px; flex: none; overflow-y: auto; padding: 14px 12px 30px;
+  background: var(--panel); border-inline-end: 1px solid var(--border);
+}
+.toc-group { font-size: 10px; font-weight: 700; color: var(--text-2); letter-spacing: .3px; margin: 16px 8px 5px; }
+.toc-group:first-child { margin-top: 0; }
+.toc a {
+  display: block; padding: 6px 10px; border-radius: 8px; color: var(--text);
+  text-decoration: none; font-size: 12.5px; border: 1px solid transparent;
+}
+.toc a:hover { background: var(--panel-2); }
+.toc a.active { background: var(--accent-soft); color: var(--accent); font-weight: 700; border-color: transparent; }
+.toc .support { margin: 22px 8px 0; padding-top: 12px; border-top: 1px dashed var(--border); font-size: 11px; color: var(--text-2); }
+.toc .support b { color: var(--text); font-size: 12px; }
+.toc .support a { direction: ltr; unicode-bidi: plaintext; display: inline; padding: 0; font-size: 11px; }
+.content { flex: 1; overflow-y: auto; padding: 26px 34px 70px; }
+.content .page { max-width: 880px; margin: 0 auto; }
+.content section { display: none; }
+.content section.active { display: block; }
+h2 { font-size: 21px; margin-bottom: 4px; }
+.subtitle { font-size: 12px; color: var(--text-2); margin-bottom: 18px; }
+h3 { font-size: 14px; margin: 22px 0 8px; }
+p, li { font-size: 13px; }
+p { margin-bottom: 10px; }
+ul, ol { padding-inline-start: 22px; margin-bottom: 12px; }
+li { margin-bottom: 4px; }
+code, kbd {
+  font-family: Consolas, "Courier New", monospace; direction: ltr; unicode-bidi: plaintext;
+  background: var(--code); border: 1px solid var(--border); border-radius: 5px; padding: 0 5px; font-size: 12px;
+}
+kbd { font-size: 11px; padding: 2px 6px; }
+.note, .warn, .tip {
+  border-radius: 9px; padding: 10px 13px; font-size: 12px; margin: 14px 0;
+  border: 1px solid var(--border); background: var(--panel-2); line-height: 1.9;
+}
+.note { border-inline-start: 4px solid var(--accent); }
+.warn { border-inline-start: 4px solid var(--warn); }
+.tip { border-inline-start: 4px solid var(--ok); }
+.table-wrap { overflow-x: auto; margin: 12px 0 18px; }
+table { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--panel); }
+th, td { border: 1px solid var(--border); padding: 8px 10px; text-align: start; vertical-align: top; }
+th { background: var(--panel-2); font-size: 12px; }
+td code { white-space: nowrap; }
+.steps { counter-reset: step; list-style: none; padding: 0; }
+.steps li { position: relative; padding-inline-start: 34px; margin-bottom: 10px; }
+.steps li::before {
+  counter-increment: step; content: counter(step);
+  position: absolute; inset-inline-start: 0; top: 2px; width: 23px; height: 23px;
+  border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+  font-size: 11px; font-weight: 700; display: grid; place-items: center;
+}
+.badge { display: inline-block; font-size: 10px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); margin-inline-start: 5px; vertical-align: middle; }
+.err-cause { color: var(--text-2); }
+.ok { color: var(--ok); font-weight: 700; }
+.danger { color: var(--danger); font-weight: 700; }
+.footer-note { margin-top: 30px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 11px; color: var(--text-2); }
+#toc-toggle { display: none; }
+@media (max-width: 780px) {
+  .top { flex-wrap: wrap; padding: 9px 12px; gap: 8px; }
+  .brand h1 { font-size: 14px; }
+  .search { order: 3; flex-basis: 100%; max-width: none; }
+  .toc { position: fixed; inset-block: 0; inset-inline-start: 0; z-index: 30; transform: translateX(100%); transition: transform .18s; width: 250px; }
+  .toc.open { transform: none; }
+  .content { padding: 18px 16px 60px; }
+  .tools #external { display: none; }
+  #toc-toggle { display: inline-block; }
+  .toc-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.35); z-index: 29; }
+}
+@media print { #toc-toggle { display: none !important; } }
+@media print {
+  .top, .toc, .search, .tools { display: none !important; }
+  body { background: #fff; }
+  .body, .content { display: block; overflow: visible; padding: 0; }
+  .content section { display: block !important; page-break-after: always; }
+  .content section:last-child { page-break-after: auto; }
+}
+</style>
+</head>
+<body>
+<div class="help-shell">
+  <header class="top">
+    <div class="brand">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.02 2 11c0 2.5 1.16 4.76 3.05 6.36L4 22l4.9-2.45c.98.26 2.02.45 3.1.45 5.52 0 10-4.02 10-9S17.52 2 12 2z"/></svg>
+      <h1>راهنمای کاربر گپ‌یار</h1>
+      <span class="ver" data-app-version>نسخهٔ 1.0.0</span>
+    </div>
+    <div class="search">
+      <input id="q" type="search" placeholder="جستجو در راهنما… (مثلاً GPU، سند، خطا)" autocomplete="off">
+      <span class="kbd-hint">Ctrl+K</span>
+      <div id="results" class="results" hidden></div>
+    </div>
+    <div class="tools">
+      <button id="toc-toggle" title="فهرست مطالب">فهرست</button>
+      <button id="print" title="چاپ یا ذخیره به PDF">چاپ</button>
+      <a id="external" href="index.html" target="_blank" rel="noopener" title="باز کردن راهنما در پنجرهٔ جداگانه">پنجرهٔ جدا</a>
+    </div>
+  </header>
+
+  <div class="body">
+    <nav class="toc" id="toc">
+      <div class="toc-group">شروع به کار</div>
+      <a href="#intro">معرفی گپ‌یار</a>
+      <a href="#start">اجرا و ورود</a>
+      <a href="#first-chat">اولین گفتگو</a>
+      <div class="toc-group">کار با برنامه</div>
+      <a href="#conversations">مدیریت گفتگوها</a>
+      <a href="#docs">اسناد و پاسخ مستند</a>
+      <a href="#models">مدل‌ها و حالت تصویری</a>
+      <a href="#thinking">سطح تفکر مدل</a>
+      <a href="#agents">دستیارها</a>
+      <a href="#voice">صدا: گفتن و شنیدن</a>
+      <a href="#export">خروجی Word</a>
+      <div class="toc-group">تنظیمات و سخت‌افزار</div>
+      <a href="#settings">تنظیمات مدیر</a>
+      <a href="#gpu">GPU و پوشه‌های موتور</a>
+      <div class="toc-group">عیب‌یابی</div>
+      <a href="#errors">مرجع خطاها</a>
+      <a href="#about">درباره و پشتیبانی</a>
+      <div class="support">
+        <b data-app-owner>Morteza Nemati</b><br>
+        مالک و پشتیبان برنامه<br>
+        <a href="mailto:nemati2008@gmail.com" data-app-email>nemati2008@gmail.com</a>
+      </div>
+    </nav>
+
+    <main class="content" id="content">
+      <div class="page">
+
+        <section id="intro" data-title="معرفی گپ‌یار" data-keywords="گپ یار آفلاین حریم خصوصی چت اسناد RAG OCR مدل زبانی">
+          <h2>معرفی گپ‌یار</h2>
+          <p class="subtitle">چت آفلاین با اسناد، برای فارسی و انگلیسی</p>
+          <p>گپ‌یار یک برنامهٔ چت هوشمند است که کاملاً روی رایانهٔ شما اجرا می‌شود. مدل زبانی، جستجو در اسناد، تشخیص متن تصویر (OCR) و تبدیل گفتار، همه به‌صورت محلی اجرا می‌شوند و نیازی به اینترنت ندارند.</p>
+          <h3>قابلیت‌های اصلی</h3>
+          <ul>
+            <li>چت با مدل‌های GGUF سازگار با llama.cpp و انتخاب مدل برای هر گفتگو</li>
+            <li>افزودن سند (PDF، Word، HTML، متن، کد و عکس) و پاسخ با ارجاع به منابع</li>
+            <li>سطح تفکر قابل تنظیم برای مدل‌های استدلالی و نمایش یا پنهان‌کردن تفکر</li>
+            <li>ورودی صوتی و خواندن پاسخ‌ها با صدا، به‌صورت آفلاین</li>
+            <li>حساب‌های کاربری جداگانه؛ گفتگوی هر کاربر و اسناد هر گفتگو محفوظ است</li>
+            <li>خروجی Word از گفتگو و پشتیبانی از فرمول‌های ریاضی</li>
+          </ul>
+          <div class="tip">داده‌های شما در پوشهٔ <code>data</code> کنار برنامه نگه‌داری می‌شود و با به‌روزرسانی برنامه پاک نمی‌شود.</div>
+        </section>
+
+        <section id="start" data-title="اجرا و ورود" data-keywords="نصب اجرا start.bat ورود حساب مدیر پورت 18080 رمز">
+          <h2>اجرا و ورود</h2>
+          <p class="subtitle">شروع کار در چند گام</p>
+          <ol class="steps">
+            <li>پوشهٔ برنامه را کامل نگه دارید؛ پوشه‌های <code>bin</code>، <code>bin-cpu</code>، <code>models</code> و <code>runtime</code> باید سر جای خود باشند.</li>
+            <li>فایل <code>start.bat</code> را اجرا کنید. پنجرهٔ فرمان باز می‌ماند و وضعیت موتورها را نشان می‌دهد.</li>
+            <li>مرورگر را باز کنید و به نشانی پیش‌فرض <code>http://127.0.0.1:18080</code> بروید.</li>
+            <li>در نخستین اجرا، حساب مدیر را بسازید: نام کاربری و گذرواژه‌ای حداقل ۶ نویسه.</li>
+          </ol>
+          <div class="note">آدرس و پورت فقط توسط مدیر و از بخش تنظیمات قابل تغییر است. اگر پورت دیگری تعیین کردید، همان نشانی را در مرورگر باز کنید.</div>
+          <p>ورودهای ناموفق پشت سر هم، یک دقیقه قفل ایجاد می‌کنند. اگر گذرواژه را فراموش کردید، با مالک برنامه تماس بگیرید.</p>
+        </section>
+
+        <section id="first-chat" data-title="اولین گفتگو" data-keywords="گفتگوی جدید ارسال توقف Enter ادامه پاسخ مدل">
+          <h2>اولین گفتگو</h2>
+          <p class="subtitle">پرسیدن، دیدن پاسخ و توقف آن</p>
+          <ol class="steps">
+            <li>روی «گفتگوی جدید» بزنید.</li>
+            <li>در کادر پایین پیام خود را بنویسید. با <kbd>Enter</kbd> ارسال و با <kbd>Shift</kbd>+<kbd>Enter</kbd> خط جدید می‌سازید.</li>
+            <li>پاسخ به‌صورت تدریجی نمایش داده می‌شود. با دکمهٔ توقف می‌توانید پاسخ را نیمه‌کاره متوقف کنید.</li>
+            <li>برای پرسش بعدی، پیام تازه بنویسید؛ زمینهٔ همان گفتگو حفظ می‌شود.</li>
+          </ol>
+          <p>در نوار پایین پیام، مدل، سطح تفکر و حالت تصویری همان گفتگو قابل تغییر است. هر گفتگو تنظیمات مستقل خود را دارد.</p>
+          <div class="note">اگر مدل سنگین باشد، نخستین پاسخ ممکن است کمی طول بکشد؛ در این مدت دکمهٔ توقف فعال است.</div>
+        </section>
+
+        <section id="conversations" data-title="مدیریت گفتگوها" data-keywords="لیست گفتگوها جستجو تغییر نام ویرایش پیام حذف پیام پنل">
+          <h2>مدیریت گفتگوها</h2>
+          <p>همهٔ گفتگوها در پنل کناری فهرست می‌شوند. با جستجو می‌توانید بین آن‌ها پیدا کنید. هر گفتگو را می‌توانید تغییر نام دهید یا حذف کنید.</p>
+          <ul>
+            <li>برای تغییر متن پیام ارسالی، دکمهٔ ویرایش زیر آن را بزنید و متن را ذخیره کنید؛ پاسخ‌های بعدی تغییر نمی‌کنند.</li>
+            <li>برای حذف هر پیام یا پاسخ، دکمهٔ حذف زیر آن را بزنید و تأیید کنید؛ پیام‌های دیگر باقی می‌مانند.</li>
+            <li>حذف گفتگو، پیام‌های آن را برای همیشه پاک می‌کند.</li>
+            <li>هر کاربر فقط گفتگوهای خودش را می‌بیند؛ گفتگوهای کاربران دیگر در دسترس نیست.</li>
+            <li>با دکمهٔ نمایش/پنهان‌کردن در بالای صفحه، پنل گفتگوها را جمع یا باز کنید.</li>
+          </ul>
+        </section>
+
+        <section id="docs" data-title="اسناد و پاسخ مستند" data-keywords="سند PDF Word HTML TXT کد عکس OCR RAG منابع تیک سند حذف سند حجم 40 مگابایت">
+          <h2>اسناد و پاسخ مستند</h2>
+          <p class="subtitle">پاسخ‌ها را به منابع خودتان وصل کنید</p>
+          <ol class="steps">
+            <li>پنل «اسناد» را باز کنید و فایل را رها یا انتخاب کنید. فرمت‌های پشتیبانی‌شده: PDF، Word، HTML، TXT، MD، فایل‌های کد و عکس.</li>
+            <li>تیک هر سند یعنی آن سند به <b>همین گفتگو</b> اضافه شود. گفتگوی جدید با هیچ سندی شروع نمی‌شود.</li>
+            <li>کلید «پاسخ از اسناد» را روشن بگذارید تا پاسخ‌ها با جستجو در همان اسناد تقویت شوند.</li>
+            <li>شماره‌های منبع زیر پاسخ را بزنید تا بریدهٔ مربوطه در تب «منابع» نمایش داده شود.</li>
+          </ol>
+          <div class="note">عکس‌ها با OCR به متن تبدیل می‌شوند؛ کیفیت متن چاپی و خوانا بودن تصویر در دقت نتیجه اثر دارد. برای PDF اسکن‌شده، OCR ممکن است زمان بیشتری ببرد.</div>
+          <p>فایل خالی یا بزرگ‌تر از ۴۰ مگابایت پذیرفته نمی‌شود. تعداد بخش‌های استخراج‌شده هر سند در تنظیمات مدیر محدود می‌شود تا حافظه پر نشود.</p>
+        </section>
+
+        <section id="models" data-title="مدل‌ها و حالت تصویری" data-keywords="مدل GGUF انتخاب مدل mmproj تصویری حذف مدل افزودن مدل runtime bge whisper">
+          <h2>مدل‌ها و حالت تصویری</h2>
+          <p>در نوار پایین پیام، مدل هر گفتگو را انتخاب کنید. تغییر مدل، فقط روی همان گفتگو اثر دارد و گفتگوهای دیگر مدل خود را نگه می‌دارند.</p>
+          <h3>مدل تصویری</h3>
+          <p>برای فرستادن عکس، علاوه بر مدل چت باید یک فایل <code>mmproj</code> هم بارگذاری شود. گزینهٔ «تصویری» در نوار مدل، همین پروجکشن را فعال می‌کند.</p>
+          <h3>مدیریت مدل‌ها (فقط مدیر)</h3>
+          <ul>
+            <li>در تب «مدل‌ها» می‌توانید فایل GGUF را از سیستم اضافه کنید یا مدل‌های غیرفعال را حذف کنید.</li>
+            <li>مدل فعال قابل حذف نیست. فایل‌های GGUF را می‌توانید مستقیم در پوشهٔ <code>models</code> هم کپی کنید.</li>
+            <li>مدل‌های داخلی امبدینگ و گفتار در پوشهٔ <code>runtime</code> هستند و در فهرست مدل‌های چت نمایش داده نمی‌شوند؛ آن‌ها را حذف نکنید.</li>
+          </ul>
+          <div class="warn">مدل‌های بزرگ ممکن است در حافظه جا نشوند. در این حالت مدل کوچک‌تری انتخاب کنید یا تعداد لایه‌های GPU را کم کنید.</div>
+        </section>
+
+        <section id="thinking" data-title="سطح تفکر مدل" data-keywords="تفکر خاموش کوتاه متوسط کامل استدلال reasoning نمایش تفکر">
+          <h2>سطح تفکر مدل</h2>
+          <p>مدل‌های استدلالی پیش از پاسخ، مرحلهٔ فکر کردن دارند. در نوار مدل می‌توانید سطح آن را تعیین کنید:</p>
+          <ul>
+            <li><b>خاموش</b>: بدون تفکر، پاسخ سریع‌تر.</li>
+            <li><b>کوتاه / متوسط / کامل</b>: بودجهٔ فکر کردن بیشتر می‌شود و پاسخ دقیق‌تر اما کندتر است.</li>
+          </ul>
+          <p>برای مدل‌هایی که تفکر ندارند، این گزینه پنهان می‌شود. دکمهٔ چشم در نوار پایین پیام، نمایش زندهٔ تفکر را روشن یا خاموش می‌کند؛ تنظیم آن برای دفعهٔ بعد هم به یاد می‌ماند. تفکر هر پاسخ ذخیره می‌شود و بعداً هم قابل باز کردن است.</p>
+          <div class="tip">اگر پاسخ خیلی دیر می‌آید یا بودجهٔ پاسخ تمام می‌شود، سطح تفکر را به «کوتاه» یا «خاموش» تغییر دهید.</div>
+        </section>
+
+        <section id="agents" data-title="دستیارها" data-keywords="دستیار نقش prompt برنامه‌نویس مترجم معلم مدیر">
+          <h2>دستیارها</h2>
+          <p>دستیارها همان نقش‌ها یا شخصیت‌های آماده‌اند: دستیار عمومی، برنامه‌نویس، مترجم، خلاصه‌ساز، تحلیل‌گر اسناد، معلم، ویراستار و ایده‌پرداز. انتخاب دستیار، فقط روی همان گفتگو اثر می‌گذارد.</p>
+          <p>مدیر می‌تواند در تنظیمات، تب «دستیارها»، دستیار تازه بسازد یا دستیارهای موجود را ویرایش کند. دستورالعمل دستیار باید روشن و کوتاه باشد.</p>
+        </section>
+
+        <section id="voice" data-title="صدا: گفتن و شنیدن" data-keywords="میکروفون ضبط گفتار whisper خواندن پاسخ صدا مجوز">
+          <h2>صدا: گفتن و شنیدن</h2>
+          <ul>
+            <li>دکمهٔ میکروفون را بزنید و صحبت کنید؛ دوباره بزنید تا ضبط تمام شود و متن ارسال شود. با «لغو» ضبط دور ریخته می‌شود.</li>
+            <li>تبدیل گفتار به متن آفلاین و با موتور whisper انجام می‌شود و برای بار اول کمی زمان می‌برد.</li>
+            <li>دکمهٔ بلندگو در نوار پایین پیام، پاسخ‌ها را با صدای سیستم می‌خواند؛ صداهای نصب‌شدهٔ ویندوز استفاده می‌شوند.</li>
+          </ul>
+          <div class="note">اگر مرورگر اجازهٔ میکروفون نداده باشد، از تنظیمات مرورگر دسترسی را برای این نشانی فعال کنید. اگر موتور صوتی آماده نباشد، چند ثانیه صبر کنید و دوباره تلاش کنید.</div>
+        </section>
+
+        <section id="export" data-title="خروجی Word" data-keywords="Word docx خروجی چاپ exports">
+          <h2>خروجی Word</h2>
+          <p>با دکمهٔ خروجی در بالای صفحه، کل گفتگو به یک فایل Word (<code>.docx</code>) تبدیل می‌شود. پاسخ‌ها، متن‌های کد و فرمول‌ها در فایل حفظ می‌شوند و هر فهرست شماره‌دار مستقل از ۱ شروع می‌شود.</p>
+          <p>مسیر پیش‌فرض ذخیره، پوشهٔ <code>exports</code> داخل پوشهٔ داده است. مدیر می‌تواند این مسیر را در تنظیمات تغییر دهد.</p>
+        </section>
+
+        <section id="settings" data-title="تنظیمات مدیر" data-keywords="تنظیمات backend GPU ngl پورت آدرس کاربران ذخیره‌سازی پاک‌سازی تم گذرواژه">
+          <h2>تنظیمات مدیر</h2>
+          <p class="subtitle">بخش‌های تنظیمات و کاربرد هرکدام</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>تب</th><th>کاربرد</th></tr></thead>
+              <tbody>
+                <tr><td>عمومی و مدل</td><td>موتور اجرا، تعداد لایه‌های GPU، دما، طول پاسخ، اندازهٔ زمینه، رشته‌های CPU و محدودیت پردازش اسناد</td></tr>
+                <tr><td>دستیارها</td><td>ساخت و ویرایش نقش‌ها و دستورالعمل‌ها</td></tr>
+                <tr><td>حساب من</td><td>تغییر گذرواژهٔ کاربر جاری</td></tr>
+                <tr><td>کاربران</td><td>افزودن کاربر، تغییر نقش و گذرواژه، حذف کاربر (مدیر)</td></tr>
+                <tr><td>ذخیره‌سازی</td><td>مشاهدهٔ حجم گفتگوها، اسناد، مدل‌ها و پوشهٔ runtime؛ پاک‌سازی داده‌های قدیمی</td></tr>
+                <tr><td>درباره</td><td>مالک، نسخه، اطلاعات فنی و اجزای متن‌باز</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p>تغییر موتور یا مدل، موتور مدل را دوباره راه‌اندازی می‌کند و چند لحظه طول می‌کشد. تا پایان پاسخ در حال تولید صبر کنید.</p>
+          <div class="warn">آدرس و پورت را فقط در صورت نیاز تغییر دهید. مقدار نامعتبر یا پورت اشغال، ذخیره نمی‌شود و مقدار قبلی حفظ می‌ماند.</div>
+        </section>
+
+        <section id="gpu" data-title="GPU و پوشه‌های موتور" data-keywords="GPU CUDA Vulkan bin-cpu bin-cuda bin-vulkan ngl لایه NVIDIA AMD Intel bin-whisper runtime">
+          <h2>GPU و پوشه‌های موتور</h2>
+          <p>موتور llama.cpp در پوشه‌های جداگانه نگه‌داری می‌شود. برنامه باینری مناسب را خودش انتخاب می‌کند:</p>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>پوشه</th><th>کاربرد</th></tr></thead>
+              <tbody>
+                <tr><td><code>bin-cpu</code></td><td>اجرای CPU و همچنین مدل امبدینگ؛ در نصب کامل، این پوشه الزامی است.</td></tr>
+                <tr><td><code>bin-cuda</code></td><td>کارت‌های NVIDIA با فایل‌های CUDA 12</td></tr>
+                <tr><td><code>bin-vulkan</code></td><td>کارت‌های AMD و Intel یا پشتیبان برای NVIDIA</td></tr>
+                <tr><td><code>bin-whisper</code></td><td>موتور تبدیل گفتار به متن</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>نحوهٔ انتخاب موتور</h3>
+          <ul>
+            <li>حالت «خودکار»: اگر کارت NVIDIA شناسایی شود و پوشهٔ CUDA کامل باشد، CUDA استفاده می‌شود؛ در غیر این صورت CPU.</li>
+            <li>با انتخاب «CUDA» یا «Vulkan» می‌توانید موتور را دستی تعیین کنید.</li>
+            <li>تعداد لایه‌ها (<code>ngl</code>): عدد ۹۹ یعنی همهٔ لایه‌ها روی GPU. اگر حافظهٔ کارت پر شد، این عدد را کم کنید.</li>
+          </ul>
+          <p>وضعیت موتور فعال و دلیل انتخاب آن، در تنظیمات و لاگ پنجرهٔ فرمان با برچسب <code>[llama:gpu]</code> نمایش داده می‌شود. اگر اجرای GPU ناموفق باشد، برنامه خودش روی CPU ادامه می‌دهد.</p>
+          <div class="note">پوشهٔ <code>runtime</code> مدل‌های داخلی امبدینگ و گفتار را نگه می‌دارد. این مدل‌ها در فهرست مدل‌های چت دیده نمی‌شوند و نباید حذف شوند.</div>
+        </section>
+
+        <section id="errors" data-title="مرجع خطاها" data-keywords="خطا error عیب‌یابی مشکل پاسخ دریافت نشد وارد نشده‌اید GPU حافظه فایل پشتیبانی نمی‌شود 401 403 404 409 415 سرور">
+          <h2>مرجع خطاها</h2>
+          <p class="subtitle">پیام‌های رایج، علت کوتاه و راه‌حل سریع</p>
+          <div class="table-wrap">
+            <table class="err-table">
+              <thead><tr><th>پیام یا نشانه</th><th>علت کوتاه</th><th>راه‌حل</th></tr></thead>
+              <tbody>
+                <tr><td><code>وارد نشده‌اید</code></td><td>نشست منقضی شده یا کوکی مرورگر پاک شده</td><td>دوباره وارد شوید؛ اگر تکرار شد، صفحه را تازه کنید.</td></tr>
+                <tr><td><code>نام کاربری یا گذرواژه نادرست است</code></td><td>ورود اشتباه</td><td>حروف بزرگ و کوچک را بررسی کنید. بعد از چند تلاش، یک دقیقه صبر کنید.</td></tr>
+                <tr><td><code>این عملیات مخصوص مدیر است</code></td><td>کاربر عادی درخواست مدیریتی داده</td><td>با حساب مدیر وارد شوید.</td></tr>
+                <tr><td><code>این نوع فایل پشتیبانی نمی‌شود</code></td><td>فرمت سند ناشناخته</td><td>PDF، Word، HTML، TXT، MD، کد یا عکس بفرستید.</td></tr>
+                <tr><td><code>فایل خالی است</code></td><td>سند محتوایی برای استخراج ندارد</td><td>فایل دیگری انتخاب کنید یا محتوای فایل را بررسی کنید.</td></tr>
+                <tr><td><code>حجم فایل بیش از حد مجاز است</code></td><td>سند بزرگ‌تر از ۴۰ مگابایت</td><td>فایل را تقسیم یا فشرده کنید.</td></tr>
+                <tr><td><code>پاسخی دریافت نشد.</code></td><td>مدل پاسخ نداده یا موتور قطع شده</td><td>صفحه را تازه کنید، مدل یا سطح تفکر را تغییر دهید و پرسش را کوتاه‌تر کنید.</td></tr>
+                <tr><td><code>متوقف شد.</code></td><td>توقف عمدی پاسخ توسط کاربر</td><td>رفتار طبیعی است؛ می‌توانید دوباره بپرسید.</td></tr>
+                <tr><td><code>تا پایان پاسخ فعلی صبر کنید</code></td><td>تغییر مدل هنگام تولید پاسخ</td><td>پاسخ را متوقف یا کامل کنید.</td></tr>
+                <tr><td><code>مدل این گفتگو تصویری نیست…</code></td><td>ارسال عکس بدون mmproj</td><td>در نوار مدل، حالت تصویری را روشن کنید یا mmproj مناسب انتخاب کنید.</td></tr>
+                <tr><td><code>حافظهٔ کارت گرافیک کافی نبود…</code></td><td>کمبود VRAM</td><td>تعداد لایه‌های GPU را کم کنید یا مدل سبک‌تری انتخاب کنید.</td></tr>
+                <tr><td><code>باینری GPU نتوانست کارت گرافیک را بارگذاری کند…</code></td><td>ناسازگاری درایور یا نسخهٔ CUDA/Vulkan</td><td>درایور NVIDIA را به‌روز کنید و فایل‌های CUDA 12 را کامل در <code>bin-cuda</code> بگذارید؛ در صورت نیاز Vulkan یا CPU را انتخاب کنید.</td></tr>
+                <tr><td><code>فایل llama-server.exe در پوشهٔ … پیدا نشد</code></td><td>کپی ناقص پوشهٔ موتور</td><td>محتویات کامل پوشهٔ مربوطه (<code>bin-cpu</code>، <code>bin-cuda</code> یا <code>bin-vulkan</code>) را جایگزین کنید.</td></tr>
+                <tr><td><code>موتور صوتی آماده نیست؛ کمی صبر کنید</code></td><td>whisper هنوز در حال بارگذاری است</td><td>چند ثانیه صبر کنید و دوباره ضبط کنید.</td></tr>
+                <tr><td><code>صدایی دریافت نشد</code></td><td>میکروفون قطع یا مجوز داده نشده</td><td>دستگاه ورودی و مجوز میکروفون مرورگر را بررسی کنید.</td></tr>
+                <tr><td><code>آدرس یا پورت جدید قابل استفاده نیست…</code></td><td>پورت اشغال است</td><td>پورت دیگری انتخاب کنید؛ مقدار قبلی خودکار حفظ می‌شود.</td></tr>
+                <tr><td><code>این فایل مدل امبدینگ است…</code></td><td>انتخاب مدل داخلی برای چت</td><td>یک مدل چت GGUF از فهرست انتخاب کنید.</td></tr>
+                <tr><td><code>تلاش‌های ناموفق زیاد؛ یک دقیقه صبر کنید</code></td><td>قفل موقت ورود</td><td>یک دقیقه صبر کنید و دوباره وارد شوید.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <h3>کدهای وضعیت سرور</h3>
+          <ul>
+            <li><b>401</b> ورود لازم است — دوباره وارد شوید.</li>
+            <li><b>403</b> دسترسی ندارید — این عمل مخصوص مدیر است.</li>
+            <li><b>404</b> مورد پیدا نشد — صفحه یا سند حذف شده است.</li>
+            <li><b>409</b> وضعیت ناسازگار — مثلاً تغییر مدل در میانهٔ پاسخ.</li>
+            <li><b>413</b> حجم درخواست زیاد است — فایل بزرگ‌تر از حد مجاز.</li>
+            <li><b>415</b> فرمت پشتیبانی نمی‌شود — نوع فایل مناسب نیست.</li>
+            <li><b>500</b> خطای داخلی — پنجرهٔ فرمان را برای پیام دقیق‌تر بررسی کنید.</li>
+          </ul>
+          <div class="tip">برای خطاهای مربوط به مدل و GPU، پنجرهٔ فرمان برنامه را باز نگه دارید؛ خطوط <code>[llama:chat]</code> و <code>[llama:gpu]</code> علت دقیق را نشان می‌دهند.</div>
+        </section>
+
+        <section id="about" data-title="درباره و پشتیبانی" data-keywords="مالک Morteza Nemati نماتی ایمیل پشتیبانی نسخه copyright">
+          <h2>درباره و پشتیبانی</h2>
+          <p><b>گپ‌یار</b> <span class="badge" data-app-version>نسخهٔ 1.0.0</span></p>
+          <p>مالک و توسعه‌دهنده: <b data-app-owner>Morteza Nemati</b><br>
+             ایمیل پشتیبانی: <a href="mailto:nemati2008@gmail.com" data-app-email>nemati2008@gmail.com</a></p>
+          <p data-app-copyright>© 2026 Morteza Nemati — تمامی حقوق نرم‌افزار و راهنمای کاربری برای مالک محفوظ است.</p>
+          <h3>پیش از ارسال گزارش خطا</h3>
+          <ul>
+            <li>نسخهٔ برنامه و سیستم‌عامل را ذکر کنید.</li>
+            <li>متن دقیق پیام خطا و چند خط آخر پنجرهٔ فرمان را بفرستید.</li>
+            <li>بنویسید از کدام مدل و موتور (CPU، CUDA یا Vulkan) استفاده می‌کنید.</li>
+          </ul>
+          <p class="footer-note">این راهنما به‌صورت آفلاین همراه برنامه ارائه می‌شود و در بخش «درباره» و دکمهٔ راهنما در بالای صفحه نیز در دسترس است.</p>
+        </section>
+
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+(function () {
+  var embed = new URLSearchParams(location.search).has('embed');
+  if (embed) document.getElementById('external').hidden = true;
+
+  var stored = null;
+  try { stored = localStorage.getItem('gapyar-theme'); } catch (e) {}
+  document.documentElement.dataset.theme = stored === 'dark' ? 'dark' : 'light';
+  window.addEventListener('storage', function (e) {
+    if (e.key === 'gapyar-theme') document.documentElement.dataset.theme = e.newValue === 'dark' ? 'dark' : 'light';
+  });
+
+  var sections = Array.prototype.slice.call(document.querySelectorAll('.content section'));
+  var links = Array.prototype.slice.call(document.querySelectorAll('.toc a[href^="#"]'));
+  var q = document.getElementById('q');
+  var results = document.getElementById('results');
+
+  function normalize(s) {
+    return String(s || '').toLowerCase()
+      .replace(/\u064A/g, '\u06CC')
+      .replace(/\u0643/g, '\u06A9')
+      .replace(/[\u064B-\u0652\u0640]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  var index = sections.map(function (s) {
+    return {
+      id: s.id,
+      title: s.dataset.title || s.querySelector('h2').textContent,
+      text: s.textContent,
+      hay: normalize(s.dataset.title + ' ' + (s.dataset.keywords || '') + ' ' + s.textContent),
+    };
+  });
+
+  function show(id) {
+    if (!document.getElementById(id)) id = 'intro';
+    sections.forEach(function (s) { s.classList.toggle('active', s.id === id); });
+    links.forEach(function (a) { a.classList.toggle('active', a.getAttribute('href') === '#' + id); });
+    document.querySelector('.content').scrollTop = 0;
+    var sec = document.getElementById(id);
+    document.title = (sec.dataset.title || 'راهنما') + ' — راهنمای کاربر گپ‌یار';
+  }
+
+  function fromHash() {
+    show(location.hash ? location.hash.slice(1) : 'intro');
+  }
+
+  window.addEventListener('hashchange', function () {
+    fromHash();
+    closeResults();
+  });
+
+  links.forEach(function (a) {
+    a.addEventListener('click', function (e) {
+      e.preventDefault();
+      var id = a.getAttribute('href').slice(1);
+      if (location.hash === '#' + id) show(id);
+      else location.hash = id;
+      if (window.innerWidth <= 780) closeToc();
+    });
+  });
+
+  function closeResults() { results.hidden = true; results.innerHTML = ''; }
+
+  function snippet(text, term) {
+    var n = normalize(text);
+    var i = n.indexOf(term);
+    if (i < 0) return text.slice(0, 90);
+    return text.slice(Math.max(0, i - 30), i + 70);
+  }
+
+  function search() {
+    var term = normalize(q.value);
+    if (!term) { closeResults(); return; }
+    var tokens = term.split(' ').filter(Boolean);
+    var hits = index.filter(function (it) {
+      return tokens.every(function (t) { return it.hay.indexOf(t) >= 0; });
+    }).slice(0, 12);
+    results.innerHTML = hits.length
+      ? hits.map(function (it) {
+          return '<button type="button" data-id="' + it.id + '">' +
+            '<div class="r-title">' + it.title + '</div>' +
+            '<div class="r-snip">' + snippet(it.text.replace(/\s+/g, ' '), tokens[0]) + '…</div>' +
+            '</button>';
+        }).join('')
+      : '<div class="empty">نتیجه‌ای پیدا نشد. کلمهٔ کوتاه‌تری امتحان کنید.</div>';
+    results.hidden = false;
+  }
+
+  q.addEventListener('input', search);
+  q.addEventListener('focus', function () { if (q.value.trim()) search(); });
+  q.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') { q.value = ''; closeResults(); q.blur(); }
+    if (e.key === 'Enter') {
+      var first = results.querySelector('button');
+      if (first) first.click();
+    }
+  });
+  results.addEventListener('click', function (e) {
+    var btn = e.target.closest('button[data-id]');
+    if (!btn) return;
+    q.value = '';
+    closeResults();
+    location.hash = btn.dataset.id;
+    if (location.hash === '#' + btn.dataset.id) fromHash();
+  });
+  document.addEventListener('click', function (e) {
+    if (!e.target.closest('.search')) closeResults();
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+      e.preventDefault();
+      q.focus();
+      q.select();
+    }
+  });
+
+  document.getElementById('print').addEventListener('click', function () { window.print(); });
+
+  if (embed) {
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return;
+      if (q.value) { q.value = ''; closeResults(); return; }
+      try { parent.postMessage({ type: 'gapyar-help-close' }, location.origin); } catch (err) {}
+    });
+  }
+
+  var toc = document.getElementById('toc');
+  var backdrop = null;
+  function closeToc() {
+    toc.classList.remove('open');
+    if (backdrop) { backdrop.remove(); backdrop = null; }
+  }
+  document.getElementById('toc-toggle').addEventListener('click', function () {
+    if (toc.classList.contains('open')) { closeToc(); return; }
+    toc.classList.add('open');
+    backdrop = document.createElement('div');
+    backdrop.className = 'toc-backdrop';
+    backdrop.addEventListener('click', closeToc);
+    document.body.appendChild(backdrop);
+  });
+
+  fetch('/api/about').then(function (r) { return r.ok ? r.json() : null; }).then(function (a) {
+    if (!a) return;
+    document.querySelectorAll('[data-app-version]').forEach(function (el) {
+      el.textContent = (el.tagName === 'SPAN' ? 'نسخهٔ ' : '') + a.version;
+    });
+    document.querySelectorAll('[data-app-owner]').forEach(function (el) { el.textContent = a.owner; });
+    document.querySelectorAll('[data-app-email]').forEach(function (el) {
+      el.textContent = a.email;
+      if (el.tagName === 'A') el.href = 'mailto:' + a.email;
+    });
+    document.querySelectorAll('[data-app-copyright]').forEach(function (el) {
+      el.textContent = a.copyright + ' — ' + a.rights;
+    });
+  }).catch(function () {});
+
+  fromHash();
+})();
+</script>
+</body>
+</html>

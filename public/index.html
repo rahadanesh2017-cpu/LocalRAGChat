@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>گپ‌یار — چت آفلاین با اسناد</title>
+<link rel="stylesheet" href="vendor/katex/katex.min.css">
+<link rel="stylesheet" href="style.css">
+<script src="vendor/katex/katex.min.js"></script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%234f6ef7' d='M12 2C6.48 2 2 6.02 2 11c0 2.5 1.16 4.76 3.05 6.36L4 22l4.9-2.45c.98.26 2.02.45 3.1.45 5.52 0 10-4.02 10-9S17.52 2 12 2z'/%3E%3C/svg%3E">
+</head>
+<body>
+<div id="app">
+  <aside id="conv-panel">
+    <div class="brand">
+      <svg viewBox="0 0 24 24" class="logo"><path fill="currentColor" d="M12 2C6.48 2 2 6.02 2 11c0 2.5 1.16 4.76 3.05 6.36L4 22l4.9-2.45c.98.26 2.02.45 3.1.45 5.52 0 10-4.02 10-9S17.52 2 12 2z"/></svg>
+      <div><h1>گپ‌یار</h1><span>چت آفلاین با اسناد</span></div>
+      <button id="conv-close" class="icon-btn panel-close" title="بستن گفتگوها">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <button id="new-chat" class="primary-btn">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z"/></svg>
+      گفتگوی جدید
+    </button>
+    <div class="search-box">
+      <svg viewBox="0 0 24 24"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+      <input id="conv-search" type="search" placeholder="جستجو در گفتگوها…">
+    </div>
+    <div id="conv-list"></div>
+    <div id="status-bar">
+      <span id="status-dot"></span>
+      <span id="status-text">در حال بارگذاری…</span>
+      <button id="shutdown" class="admin-only" title="خاموش کردن برنامه">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M13 3h-2v10h2V3zm4.83 2.17l-1.42 1.42A6.92 6.92 0 0 1 19 12a7 7 0 1 1-14 0c0-2.02.86-3.84 2.22-5.12L5.81 5.46A8.96 8.96 0 0 0 3 12a9 9 0 1 0 18 0c0-2.74-1.23-5.19-3.17-6.83z"/></svg>
+      </button>
+    </div>
+  </aside>
+
+  <main id="chat-panel">
+    <header id="chat-header">
+      <button id="conv-panel-toggle" class="icon-btn" title="نمایش/پنهان کردن گفتگوها">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z"/></svg>
+      </button>
+      <h2 id="chat-title">گفتگوی جدید</h2>
+      <button id="agent-badge" class="agent-badge" title="نقش فعال این گفتگو" hidden></button>
+      <label class="rag-switch" title="پاسخ‌ها با جستجو در اسنادِ انتخاب‌شدهٔ این گفتگو تقویت شوند">
+        <input type="checkbox" id="rag-toggle" checked>
+        <span class="slider"></span>
+        <span class="rag-label">پاسخ از اسناد</span>
+      </label>
+      <button id="export-btn" class="icon-btn" title="خروجی Word گفتگو">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M5 20h14v-2H5v2zM19 9h-4V3H9v6H5l7 7 7-7z"/></svg>
+      </button>
+      <button id="docs-toggle" class="icon-btn" title="پنل اسناد و منابع">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z"/></svg>
+      </button>
+      <button id="help-btn" class="icon-btn" title="راهنمای کاربر (F1)">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm1 17h-2v-2h2v2zm2.07-7.75l-.9.92C13.45 12.9 13 13.5 13 15h-2v-.5c0-1.1.45-2.1 1.17-2.83l1.24-1.26A1.96 1.96 0 0 0 14 9a2 2 0 1 0-4 0H8a4 4 0 1 1 8 0c0 .88-.36 1.68-.93 2.25z"/></svg>
+      </button>
+      <button id="settings-btn" class="icon-btn" title="تنظیمات">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.67 8.84a.5.5 0 0 0 .12.64l2.03 1.58a7.07 7.07 0 0 0 0 1.88l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.14.24.42.34.6.22l2.39-.96c.49.38 1.03.7 1.62.94l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.46 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5A3.5 3.5 0 1 1 12 8.5a3.5 3.5 0 0 1 0 7z"/></svg>
+      </button>
+      <button id="theme-toggle" class="icon-btn" title="تغییر تم">
+        <svg viewBox="0 0 24 24" id="theme-icon"><path fill="currentColor" d="M12 3a9 9 0 1 0 9 9c0-.46-.04-.92-.1-1.36a5.39 5.39 0 0 1-4.4 2.26 5.4 5.4 0 0 1-5.4-5.4c0-1.81.89-3.42 2.26-4.4A9.06 9.06 0 0 0 12 3z"/></svg>
+      </button>
+      <button id="user-btn" class="icon-btn user-btn" title="حساب کاربری">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 12a5 5 0 1 0 0-10 5 5 0 0 0 0 10zm0 2c-4.42 0-8 2.24-8 5v1h16v-1c0-2.76-3.58-5-8-5z"/></svg>
+        <span id="user-btn-name"></span>
+      </button>
+    </header>
+    <div id="messages"></div>
+    <div id="composer">
+      <div id="composer-box">
+        <div id="attach-previews" hidden></div>
+        <div id="rec-banner" hidden>
+          <span class="rec-dot"></span>
+          <span id="rec-text">در حال ضبط… برای پایان و ارسال دوباره بزنید</span>
+          <button id="rec-cancel" class="rec-cancel" title="لغو ضبط">لغو</button>
+        </div>
+        <textarea id="input" rows="1" placeholder="پیام خود را بنویسید یا با میکروفون بگویید…"></textarea>
+        <div id="composer-toolbar">
+          <div class="composer-actions">
+            <button id="upload-doc" class="tool-btn" title="افزودن سند به این گفتگو (PDF، Word، متن، کد، عکس)">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6H10v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6h-1.5z"/></svg>
+            </button>
+            <button id="attach" class="tool-btn" title="پیوست تصویر به پیام (نیازمند مدل تصویری)" hidden>
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5l3.5-4.5z"/></svg>
+            </button>
+            <button id="mic" class="tool-btn" title="گفتگوی صوتی — صحبت کنید">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2z"/></svg>
+            </button>
+            <button id="voice-out" class="tool-btn" title="خواندن پاسخ‌ها با صدا" hidden>
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M3 9v6h4l5 5V4L7 9H3zm13.5 3a4.5 4.5 0 0 0-2.5-4v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg>
+            </button>
+            <button id="thinking-view" class="tool-btn" title="نمایش تفکر مدل">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5zm0 12.5a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-2.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg>
+            </button>
+            <span class="chip-divider"></span>
+            <select id="conv-agent" class="chip-select chip-agent" title="نقش یا دستیار این گفتگو"></select>
+            <select id="conv-model" class="chip-select" title="مدل این گفتگو"></select>
+            <select id="conv-thinking" class="chip-select chip-thinking" title="سطح تفکر مدل" hidden>
+              <option value="off">تفکر: خاموش</option>
+              <option value="low">تفکر: کوتاه</option>
+              <option value="medium">تفکر: متوسط</option>
+              <option value="high">تفکر: کامل</option>
+            </select>
+            <select id="conv-mmproj" class="chip-select chip-vision" title="حالت تصویری این گفتگو" hidden></select>
+          </div>
+          <div class="composer-send">
+            <button id="send" class="send-btn" title="ارسال">
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>
+            </button>
+            <button id="stop" class="send-btn stop" title="توقف" hidden>
+              <svg viewBox="0 0 24 24"><path fill="currentColor" d="M6 6h12v12H6z"/></svg>
+            </button>
+          </div>
+        </div>
+      </div>
+      <div class="composer-hint"><span id="conv-model-note"></span><span class="hint-keys">Enter ارسال · Shift+Enter خط جدید</span></div>
+    </div>
+    <input type="file" id="image-input" accept="image/png,image/jpeg,image/webp" multiple hidden>
+    <input type="file" id="doc-input" hidden multiple>
+  </main>
+
+  <aside id="docs-panel">
+    <div class="tabs">
+      <button class="tab active" data-tab="docs">اسناد</button>
+      <button class="tab" data-tab="sources">منابع</button>
+      <button class="tab" data-tab="models">مدل‌ها</button>
+      <button id="docs-close" class="icon-btn panel-close" title="بستن پنل">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div id="tab-docs" class="tab-body">
+      <div id="dropzone">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19.35 10.04A7.49 7.49 0 0 0 12 4C9.11 4 6.6 5.64 5.35 8.04A5.994 5.994 0 0 0 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM14 13v4h-4v-4H7l5-5 5 5h-3z"/></svg>
+        <p>فایل‌ها را اینجا رها کنید<br>یا برای انتخاب کلیک کنید</p>
+        <span class="formats">PDF · Word · HTML · TXT · MD · کد · عکس (OCR)</span>
+        <input type="file" id="file-input" hidden multiple>
+      </div>
+      <p class="doc-scope-hint">تیک هر سند یعنی به <b>این گفتگو</b> اضافه شود. گفتگوی جدید بدون سند شروع می‌شود.</p>
+      <div id="doc-list"></div>
+    </div>
+    <div id="tab-sources" class="tab-body" hidden>
+      <div id="source-list"><p class="muted">روی شمارهٔ منبع زیر پاسخ‌ها کلیک کنید تا بریدهٔ مربوطه اینجا نمایش داده شود.</p></div>
+    </div>
+    <div id="tab-models" class="tab-body" hidden>
+      <div id="model-current" class="muted"></div>
+      <div id="model-list"></div>
+      <div id="model-admin-controls">
+        <label class="field-label">پروجکشن تصویری (mmproj) — فقط برای مدل‌های Vision</label>
+        <select id="mmproj-select"></select>
+        <button id="model-apply" class="primary-btn">اعمال و بارگذاری مدل</button>
+        <div id="model-progress" hidden><div class="bar"><div id="model-progress-fill"></div></div><span id="model-progress-text"></span></div>
+        <button id="model-import" class="ghost-btn">افزودن مدل GGUF از فایل…</button>
+        <input type="file" id="model-file" accept=".gguf" hidden>
+      </div>
+      <p class="muted small">فایل‌های GGUF را می‌توانید مستقیم در پوشهٔ models هم کپی کنید و این لیست را تازه کنید. مدل‌های بزرگ روی CPU کند هستند.</p>
+    </div>
+  </aside>
+</div>
+
+<div id="panel-backdrop" hidden></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<div id="user-menu" class="user-menu" hidden>
+  <div class="user-menu-name" id="user-menu-name"></div>
+  <button id="menu-account">تغییر گذرواژه</button>
+  <button id="menu-about">دربارهٔ گپ‌یار</button>
+  <button id="menu-logout">خروج از حساب</button>
+</div>
+
+<div id="settings-modal" class="modal-overlay" hidden>
+  <div class="modal">
+    <div class="modal-head">
+      <h3>تنظیمات</h3>
+      <button id="settings-close" class="icon-btn" title="بستن">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <div class="settings-tabs">
+      <button class="stab active" data-stab="general">عمومی و مدل</button>
+      <button class="stab admin-only" data-stab="agents">دستیارها</button>
+      <button class="stab" data-stab="account">حساب من</button>
+      <button class="stab admin-only" data-stab="users">کاربران</button>
+      <button class="stab admin-only" data-stab="storage">ذخیره‌سازی</button>
+      <button class="stab" data-stab="about">درباره</button>
+    </div>
+    <div class="modal-body">
+      <div id="stab-general" class="stab-body"></div>
+      <div id="stab-agents" class="stab-body" hidden></div>
+      <div id="stab-account" class="stab-body" hidden></div>
+      <div id="stab-users" class="stab-body" hidden></div>
+      <div id="stab-storage" class="stab-body" hidden></div>
+      <div id="stab-about" class="stab-body" hidden></div>
+    </div>
+  </div>
+</div>
+
+<div id="help-modal" class="help-overlay" hidden>
+  <div class="help-window">
+    <div class="help-head">
+      <h3>راهنمای کاربر گپ‌یار</h3>
+      <span class="help-sub">آموزش کار با برنامه و مرجع خطاها</span>
+      <button id="help-close" class="icon-btn" title="بستن راهنما">
+        <svg viewBox="0 0 24 24"><path fill="currentColor" d="M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+      </button>
+    </div>
+    <iframe id="help-frame" title="راهنمای کاربر" src="about:blank"></iframe>
+  </div>
+</div>
+
+<div id="auth-overlay" class="auth-overlay" hidden>
+  <div class="auth-card">
+    <div class="auth-brand">
+      <svg viewBox="0 0 24 24" class="logo"><path fill="currentColor" d="M12 2C6.48 2 2 6.02 2 11c0 2.5 1.16 4.76 3.05 6.36L4 22l4.9-2.45c.98.26 2.02.45 3.1.45 5.52 0 10-4.02 10-9S17.52 2 12 2z"/></svg>
+      <h1>گپ‌یار</h1>
+      <span>چت آفلاین با اسناد</span>
+    </div>
+    <form id="login-form" autocomplete="on">
+      <h3>ورود به حساب</h3>
+      <input id="login-username" placeholder="نام کاربری" autocomplete="username">
+      <input id="login-password" type="password" placeholder="گذرواژه" autocomplete="current-password">
+      <div id="login-error" class="form-error"></div>
+      <button type="submit" class="primary-btn">ورود</button>
+    </form>
+    <form id="setup-form" hidden>
+      <h3>ساخت حساب مدیر</h3>
+      <p class="muted">این نخستین اجراست. یک حساب مدیر بسازید تا دسترسی‌ها کنترل شود و چت هر کاربر محفوظ بماند.</p>
+      <input id="setup-username" placeholder="نام کاربری مدیر" autocomplete="username">
+      <input id="setup-password" type="password" placeholder="گذرواژه (حداقل ۶ نویسه)" autocomplete="new-password">
+      <input id="setup-password2" type="password" placeholder="تکرار گذرواژه" autocomplete="new-password">
+      <div id="setup-error" class="form-error"></div>
+      <button type="submit" class="primary-btn">ساخت و ورود</button>
+    </form>
+    <div class="auth-foot">
+      <span>© 2026 Morteza Nemati</span>
+      <span class="auth-foot-sep">·</span>
+      <a href="mailto:nemati2008@gmail.com">nemati2008@gmail.com</a>
+    </div>
+  </div>
+</div>
+
+<div id="shutdown-overlay" hidden>برنامه خاموش شد. می‌توانید این پنجره را ببندید.</div>
+<script src="app.js"></script>
+</body>
+</html>

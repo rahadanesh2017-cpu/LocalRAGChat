@@ -1,0 +1,16 @@
+{
+  "name": "gapyar-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "docx": "^9.15.3",
+    "katex": "^0.19.1",
+    "mammoth": "^1.9.0",
+    "mathml2omml": "^0.5.0",
+    "pdf-parse": "1.1.1",
+    "temml": "^0.14.0",
+    "tesseract.js": "^6.0.0",
+    "tesseract.js-core": "^6.0.0"
+  }
+}

@@ -1,0 +1,26 @@
+# Dependencies
+server/node_modules/
+
+# Bundled binaries and portable toolchain
+bin/
+bin-*/
+.tools/
+
+# Large model files
+models/
+runtime/
+
+# User data: database, uploads, exports, generated config
+data/
+
+# OCR traineddata
+tessdata/
+
+# Local secrets
+Admin.txt
+
+# Logs and OS files
+*.log
+*.out
+Thumbs.db
+desktop.ini
